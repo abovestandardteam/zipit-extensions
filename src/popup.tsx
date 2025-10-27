@@ -115,7 +115,7 @@ const Popup: React.FC = () => {
   const handleAcceptClick = () => {
     const offerID = '8019342739';
     const partnerID = '76561199584532931';
-
+  
     chrome.runtime.sendMessage(
       {
         command: 'startAccept',
@@ -123,8 +123,23 @@ const Popup: React.FC = () => {
         partnerID,
       },
       (response) => {
-        if (response?.success) {
-          alert('Attempting to accept offer...');
+        if (chrome.runtime.lastError) {
+          console.error("Runtime error:", chrome.runtime.lastError.message);
+          alert("An error occurred while sending the message.");
+          return;
+        }
+  
+        if (!response) {
+          console.error("No response received from background script.");
+          alert("No response received.");
+          return;
+        }
+  
+        if (response.success) {
+          alert("Attempting to accept offer...");
+        } else {
+          console.error("Offer accept failed:", response);
+          alert("Offer accept failed.");
         }
       }
     );
