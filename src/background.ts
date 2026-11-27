@@ -1,37 +1,55 @@
 import { environment } from "./environment";
 
-async function fetchSteamToken() {
+type SteamAuth = { steamID: string; token: string; sessionID: string; source: string };
+
+// Preferred: read the Steam cookies directly (steamLoginSecure = "<steamid>%7C%7C<token>").
+async function getSteamAuthFromCookies(): Promise<SteamAuth | null> {
+  const [secure, session] = await Promise.all([
+    chrome.cookies.get({ url: "https://steamcommunity.com", name: "steamLoginSecure" }),
+    chrome.cookies.get({ url: "https://steamcommunity.com", name: "sessionid" }),
+  ]);
+  if (!secure?.value || !session?.value) return null;
+  const decoded = decodeURIComponent(secure.value);
+  const [steamID, token] = decoded.split("||");
+  if (!steamID || !token) return null;
+  return { steamID, token, sessionID: session.value, source: "cookies" };
+}
+
+// Fallback: scrape the Steam home page (fragile, Steam changes this markup).
+async function getSteamAuthFromPage(): Promise<SteamAuth> {
+  const resp = await fetch("https://steamcommunity.com", {
+    credentials: "include",
+    headers: {
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9;q=0.8,application/signed-exchange;v=b3;q=0.7",
+    },
+  });
+  if (resp.status !== 200) throw new Error("invalid status");
+  const body = await resp.text();
+  const match = /data-loyalty_webapi_token="&quot;([a-zA-Z0-9_.-]+)&quot;"/.exec(body);
+  if (!match || match.length < 2) {
+    throw new Error("Failed to parse web API token (not logged in to Steam, or Steam changed its page).");
+  }
+  const steamIDMatch = /g_steamID = "(\d+?)"/.exec(body);
+  const sessionIDMatch = /g_sessionID\s*=\s*"([a-zA-Z0-9]+)"/.exec(body);
+  if (!steamIDMatch?.[1] || !sessionIDMatch?.[1]) {
+    throw new Error("Failed to extract steamID or sessionID");
+  }
+  return { steamID: steamIDMatch[1], token: match[1], sessionID: sessionIDMatch[1], source: "page" };
+}
+
+async function fetchSteamToken(): Promise<{ ok: boolean; error?: string }> {
   try {
-    const resp = await fetch("https://steamcommunity.com", {
-      credentials: "include",
-      headers: {
-        Accept: "text/html,application/xhtml+xml,application/xml;q=0.9;q=0.8,application/signed-exchange;v=b3;q=0.7",
-      },
-    });
-
-    const body = await resp.text();
-    const match = /data-loyalty_webapi_token="&quot;([a-zA-Z0-9_.-]+)&quot;"/.exec(body);
-
-    if (!match || match.length < 2) {
-      throw new Error("Failed to parse web API token.");
-    }
-
-    const token = match[1];
-    const steamIDMatch = /g_steamID = "(\d+?)"/.exec(body);
-    const sessionIDMatch = /g_sessionID\s*=\s*"([a-zA-Z0-9]+)"/.exec(body);
-
-    if (!steamIDMatch?.[1] || !sessionIDMatch?.[1]) {
-      throw new Error("Failed to extract steamID or sessionID");
-    }
+    let auth = await getSteamAuthFromCookies().catch(() => null);
+    if (!auth) auth = await getSteamAuthFromPage();
+    console.log(`Steam auth read from ${auth.source} for steamID ${auth.steamID}`);
 
     const req = {
-      steamloginsecure: `${steamIDMatch[1] + "||" + token}`,
-      steamid: steamIDMatch[1],
-      sessionid: sessionIDMatch[1],
+      steamloginsecure: `${auth.steamID}||${auth.token}`,
+      steamid: auth.steamID,
+      sessionid: auth.sessionID,
     };
 
     const res = await fetch(`${environment.zipit_base_api_url_live}/add_steamloginsecure`, {
-      // credentials: "include",
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -39,26 +57,30 @@ async function fetchSteamToken() {
       body: JSON.stringify(req),
     });
 
-    const resBody = await res.json(); // Assuming the backend returns JSON data
+    const resBody = await res.json();
     console.log(resBody, "Backend response");
 
-    if (resp.status !== 200) {
-      throw new Error("invalid status");
+    if (!res.ok || resBody?.status !== "success") {
+      console.error("❌ Token NOT updated in DB:", res.status, resBody);
+      throw new Error(`Token not updated in DB (HTTP ${res.status}, status: ${resBody?.status})`);
     }
+    console.log(`✅ Token updated in DB for steamID ${auth.steamID} at ${new Date().toISOString()}`);
 
-    await updateExtensionStatus(steamIDMatch[1], 1);
+    await updateExtensionStatus(auth.steamID, 1);
 
     chrome.storage.local.set({
       steamToken: {
-        token: token,
-        steamID: steamIDMatch[1],
+        token: auth.token,
+        steamID: auth.steamID,
       },
-      steamSessionID: sessionIDMatch[1],
+      steamSessionID: auth.sessionID,
     }, () => {
       console.log(`Steam token, ID, and sessionID saved.`);
     });
+    return { ok: true };
   } catch (error) {
     console.error("Error fetching Steam token:", error);
+    return { ok: false, error: String((error as Error)?.message || error) };
   }
 }
 
@@ -121,8 +143,10 @@ chrome.runtime.onMessageExternal.addListener(
     console.log("Received message:", message);
 
     if (message.ping) {
-      sendResponse({ success: true, message: "Hello from Chrome Extension!" });
-      fetchSteamToken();
+      // Reply only after the token has been pushed to the backend, so the page can safely continue.
+      fetchSteamToken().then((result) =>
+        sendResponse({ success: result.ok, tokenUpdated: result.ok, error: result.error, message: "Hello from Chrome Extension!" })
+      );
       return true;
     }
 
