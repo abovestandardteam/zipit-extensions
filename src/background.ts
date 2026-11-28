@@ -1,43 +1,5 @@
 import { environment } from "./environment";
-
-type SteamAuth = { steamID: string; token: string; sessionID: string; source: string };
-
-function decodeJWTPayload(token: string): { sub?: unknown; exp?: unknown } | null {
-  try {
-    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-    return JSON.parse(atob(payload));
-  } catch {
-    return null;
-  }
-}
-
-// Load steamcommunity.com first so Steam refreshes an expired login cookie, then read
-// steamLoginSecure ("<steamid>%7C%7C<jwt>"). Same flow as csfloat/extension PR #425.
-async function getSteamAuth(): Promise<SteamAuth> {
-  const resp = await fetch("https://steamcommunity.com", { credentials: "include" });
-
-  const [secure, session] = await Promise.all([
-    chrome.cookies.get({ url: "https://steamcommunity.com", name: "steamLoginSecure" }),
-    chrome.cookies.get({ url: "https://steamcommunity.com", name: "sessionid" }),
-  ]);
-  if (!secure?.value || !session?.value) {
-    throw new Error("Steam cookies not found (not logged in to Steam).");
-  }
-  const [steamID, token] = decodeURIComponent(secure.value).split("||");
-  if (!steamID || !token) throw new Error("Failed to parse steamLoginSecure cookie.");
-
-  // Steam leaves an expired JWT in the cookie when it can't refresh the session.
-  // Compare against Steam's clock (Date header) since the user's clock can drift.
-  const steamNow = Date.parse(resp.headers.get("date") ?? "") || Date.now();
-  const { exp, sub } = decodeJWTPayload(token) ?? {};
-  if (typeof exp !== "number" || exp * 1000 <= steamNow) {
-    throw new Error("Steam web API token is expired (log in to Steam again).");
-  }
-  if (typeof sub === "string" && sub !== steamID) {
-    throw new Error("Steam ID in cookie does not match token.");
-  }
-  return { steamID, token, sessionID: session.value, source: "cookies" };
-}
+import { getSteamAuth, assertExpectedAccount, fetchAllSteamInventory, fetchSteamInventory } from "./steam";
 
 async function fetchSteamToken(): Promise<{ ok: boolean; error?: string }> {
   try {
@@ -148,32 +110,6 @@ function isTrustedOrigin(origin?: string): boolean {
   }
 }
 
-// Reads the logged-in user's CS2 inventory straight from Steam's Web API (same approach as csfloat/extension).
-async function fetchSteamInventory(expectedSteamID?: string, startAssetID?: string, count = 5000) {
-  const auth = await getSteamAuth();
-  if (expectedSteamID && expectedSteamID !== auth.steamID) {
-    throw new Error("User is not logged into the expected Steam account");
-  }
-  const params = new URLSearchParams({
-    access_token: auth.token,
-    steamid: auth.steamID,
-    appid: "730",
-    contextid: "2",
-    count: String(count),
-    get_descriptions: "true",
-    get_asset_properties: "true",
-  });
-  if (startAssetID) params.set("start_assetid", startAssetID);
-
-  const resp = await fetch(
-    `https://api.steampowered.com/IEconService/GetInventoryItemsWithDescriptions/v1/?${params}`
-  );
-  if (!resp.ok) throw new Error(`Steam inventory request failed (HTTP ${resp.status})`);
-  const body = await resp.json().catch(() => null);
-  if (!body?.response) throw new Error("Invalid response from Steam API");
-  return body.response; // { assets, descriptions, asset_properties, last_assetid, total_inventory_count }
-}
-
 chrome.runtime.onMessageExternal.addListener(
   (
     message: { ping?: boolean , command?:string; type?: string; offerID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
@@ -182,13 +118,28 @@ chrome.runtime.onMessageExternal.addListener(
   ) => {
     console.log("Received message:", message);
 
+    if (message.command === "fetchAllInventory") {
+      if (!isTrustedOrigin(sender.origin)) {
+        sendResponse({ success: false, error: "Untrusted origin" });
+        return false;
+      }
+      fetchAllSteamInventory(message.steamID)
+        .then((data) => sendResponse({ success: true, data }))
+        .catch((err) => sendResponse({ success: false, error: String(err?.message || err) }));
+      return true;
+    }
+
     if (message.command === "fetchInventory") {
       // The token can read the user's inventory, so only our own site may ask for it.
       if (!isTrustedOrigin(sender.origin)) {
         sendResponse({ success: false, error: "Untrusted origin" });
         return false;
       }
-      fetchSteamInventory(message.steamID, message.startAssetID, message.count)
+      getSteamAuth()
+        .then((auth) => {
+          assertExpectedAccount(auth, message.steamID);
+          return fetchSteamInventory(auth, message.startAssetID, message.count);
+        })
         .then((data) => sendResponse({ success: true, data }))
         .catch((err) => sendResponse({ success: false, error: String(err?.message || err) }));
       return true;

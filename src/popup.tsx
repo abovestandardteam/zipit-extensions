@@ -4,6 +4,7 @@ import ReactDOM from "react-dom/client";
 import "./popup.css"; // Importing CSS file
 import "./Fonts/fonts.css"; // Importing CSS file
 import { environment } from "./environment";
+import { getSteamAuth } from "./steam";
 
 const Popup: React.FC = () => {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean | null>(null);
@@ -11,40 +12,18 @@ const Popup: React.FC = () => {
 
   async function fetchSteamToken() {
     try {
-      const resp = await fetch("https://steamcommunity.com", {
-        credentials: "include",
-        headers: {
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9;q=0.8,application/signed-exchange;v=b3;q=0.7",
-        },
-      });
-
-      const body = await resp.text();
-      const match = /data-loyalty_webapi_token="&quot;([a-zA-Z0-9_.-]+)&quot;"/.exec(body);
-      const sessionIDMatch = /g_sessionID\s*=\s*"([a-zA-Z0-9]+)"/.exec(body);
-
-   
-
-      if (!match || match.length < 2) {
-        setIsLoggedIn(false);
-        setSteamLoginSecure(null);
-        throw new Error("Failed to parse web API token.");
-      }
-
-      const token = match[1];
-      setSteamLoginSecure(token);
-      const steamID = extractSteamID(body);
-      if (!steamID || !sessionIDMatch?.[1]) {
-        throw new Error("Failed to extract steamID or sessionID");
-      }
+      // Same cookie-based flow as the background script (the old page scraping no longer works).
+      const auth = await getSteamAuth();
+      setSteamLoginSecure(auth.token);
       setIsLoggedIn(true);
+
       const req = {
-        steamloginsecure: `${steamID + "||" + token}`,
-        steamid: steamID,
-        sessionid: sessionIDMatch[1],
+        steamloginsecure: `${auth.steamID}||${auth.token}`,
+        steamid: auth.steamID,
+        sessionid: auth.sessionID,
       };
 
       const res = await fetch(`${environment.zipit_base_api_url_live}/add_steamloginsecure`, {
-        // credentials: "include",
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -52,16 +31,19 @@ const Popup: React.FC = () => {
         body: JSON.stringify(req),
       });
 
-
-      const resBody = await res.json(); // Assuming the backend returns JSON data
+      const resBody = await res.json();
       console.log(resBody, "Backend response");
 
-      // Store the token in Chrome storage
-      chrome.storage.local.set({ [`steamToken`]: { token: token, steamID: steamID } }, () => {
-        console.log("Steam API token saved.");
-      });
+      chrome.storage.local.set(
+        { steamToken: { token: auth.token, steamID: auth.steamID }, steamSessionID: auth.sessionID },
+        () => {
+          console.log("Steam API token saved.");
+        }
+      );
     } catch (error) {
       console.error("Error fetching Steam token:", error);
+      setIsLoggedIn(false);
+      setSteamLoginSecure(null);
     }
   }
 
@@ -83,15 +65,6 @@ const Popup: React.FC = () => {
   //   // Replace with your extension's ID
   //   checkExtension("dkgeeggphoecgekcidocioljiajlipkj");
   // }, []);
-
-  function extractSteamID(body: string): string | null {
-    const steamIDMatch = /g_steamID = "(\d+?)"/.exec(body);
-    if (!steamIDMatch || steamIDMatch.length === 0) {
-      return null;
-    }
-
-    return steamIDMatch[1];
-  }
 
   useEffect(() => {
     fetchSteamToken();
