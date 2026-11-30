@@ -25,6 +25,10 @@
     {
       "matches": ["http://localhost:3000/private/*"],
       "js": ["content.js"]
+    },
+    {
+      "matches": ["https://steamcommunity.com/id/*/tradeoffers*", "https://steamcommunity.com/profiles/*/tradeoffers*"],
+      "js": ["trade-banner.js"]
     }
   ]
 }

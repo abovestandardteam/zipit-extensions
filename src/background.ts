@@ -1,6 +1,19 @@
 import { environment } from "./environment";
 import { getSteamAuth, assertExpectedAccount, fetchAllSteamInventory, fetchSteamInventory } from "./steam";
 
+// So you can always answer "is it even trying?" from chrome.storage.local without having to
+// catch the service worker console at the right moment:
+//   chrome.storage.local.get("steamTokenSyncDebug", console.log)
+async function recordSyncAttempt(result: { ok: boolean; error?: string }) {
+  await chrome.storage.local.set({
+    steamTokenSyncDebug: {
+      lastAttemptAt: new Date().toISOString(),
+      ok: result.ok,
+      error: result.error ?? null,
+    },
+  });
+}
+
 async function fetchSteamToken(): Promise<{ ok: boolean; error?: string }> {
   try {
     const auth = await getSteamAuth();
@@ -40,10 +53,13 @@ async function fetchSteamToken(): Promise<{ ok: boolean; error?: string }> {
     }, () => {
       console.log(`Steam token, ID, and sessionID saved.`);
     });
+    await recordSyncAttempt({ ok: true });
     return { ok: true };
   } catch (error) {
     console.error("Error fetching Steam token:", error);
-    return { ok: false, error: String((error as Error)?.message || error) };
+    const result = { ok: false, error: String((error as Error)?.message || error) };
+    await recordSyncAttempt(result);
+    return result;
   }
 }
 
@@ -64,17 +80,19 @@ async function updateExtensionStatus(steamID: any, status: any) {
   }
 }
 
+const STEAM_TOKEN_ALARM_PERIOD_MINUTES = 120; // every 2 hours
+
+// Re-creating an existing alarm just resets its schedule, so this is safe to call on every
+// service worker start - not only on install/update - in case the alarm was ever missed
+// (e.g. this build was loaded before this alarm existed, or Chrome skipped onInstalled).
+chrome.alarms.create("fetchSteamTokenAlarm", { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
+
 // Run the function when the extension starts
 fetchSteamToken();
 
-// Create an alarm to fetch the token every 24 hours (86400 seconds)
-// Event listener for extension install (onInstalled)
 chrome.runtime.onInstalled.addListener(async () => {
   chrome.storage.local.set({ extensionInstalled: true });
-  chrome.alarms.create("fetchSteamTokenAlarm", {
-    // periodInMinutes: 1440, // 24 hours
-    periodInMinutes: 10,
-  });
+  chrome.alarms.create("fetchSteamTokenAlarm", { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
 });
 
 // When the extension is suspended
@@ -95,6 +113,20 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "fetchSteamTokenAlarm") {
     fetchSteamToken();
   }
+});
+
+// Opt-in from the banner injected on steamcommunity.com/*/tradeoffers (see trade-banner.ts).
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (message?.type !== "ZIPIT_ENABLE_TRACKING") return false;
+  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith("https://steamcommunity.com/")) {
+    sendResponse({ ok: false, error: "Untrusted sender" });
+    return false;
+  }
+  fetchSteamToken().then(async (result) => {
+    if (result.ok) await chrome.storage.local.set({ zipitTrackingEnabled: true });
+    sendResponse(result);
+  });
+  return true;
 });
 
 function isTrustedOrigin(origin?: string): boolean {

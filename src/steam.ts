@@ -45,12 +45,20 @@ export function assertExpectedAccount(auth: SteamAuth, expectedSteamID?: string)
   }
 }
 
-export async function fetchSteamInventory(auth: SteamAuth, startAssetID?: string, count = 5000) {
+// Context 2 = main inventory, 16 = trade-protected items (e.g. skins listed on the market since Valve's Mar 2026 update).
+export const INVENTORY_CONTEXTS = ["2", "16"] as const;
+
+export async function fetchSteamInventory(
+  auth: SteamAuth,
+  startAssetID?: string,
+  count = 5000,
+  contextID: string = "2"
+) {
   const params = new URLSearchParams({
     access_token: auth.token,
     steamid: auth.steamID,
     appid: "730",
-    contextid: "2",
+    contextid: contextID,
     count: String(count),
     get_descriptions: "true",
     get_asset_properties: "true",
@@ -70,47 +78,60 @@ export async function fetchSteamInventory(auth: SteamAuth, startAssetID?: string
   return body.response; // { assets, descriptions, asset_properties, last_assetid, total_inventory_count }
 }
 
-// Fetches EVERY page of the inventory and verifies nothing is missing before returning.
+// Fetches EVERY page of EVERY inventory context and verifies nothing is missing before returning.
 export async function fetchAllSteamInventory(expectedSteamID?: string) {
   const assets = new Map<string, any>();
   const descriptions = new Map<string, any>();
   const assetProperties = new Map<string, any>();
-  let total = 0;
-  let cursor: string | undefined;
-  let pages = 0;
+  const contexts: { contextid: string; total: number; fetched: number; pages: number; error?: string }[] = [];
   // Authenticate once for the whole sync instead of reloading steamcommunity.com per page.
   const auth = await getSteamAuth();
   assertExpectedAccount(auth, expectedSteamID);
 
-  for (;;) {
-    const page = await fetchSteamInventory(auth, cursor, 2000);
-    pages++;
-    total = page.total_inventory_count ?? total;
+  for (const contextID of INVENTORY_CONTEXTS) {
+    const ctx = { contextid: contextID, total: 0, fetched: 0, pages: 0 } as (typeof contexts)[number];
+    contexts.push(ctx);
+    try {
+      let cursor: string | undefined;
+      for (;;) {
+        const page = await fetchSteamInventory(auth, cursor, 2000, contextID);
+        ctx.pages++;
+        ctx.total = page.total_inventory_count ?? ctx.total;
 
-    const before = assets.size;
-    for (const a of page.assets ?? []) assets.set(a.assetid, a);
-    for (const d of page.descriptions ?? []) descriptions.set(`${d.classid}_${d.instanceid}`, d);
-    for (const ap of page.asset_properties ?? []) assetProperties.set(ap.assetid, ap);
+        const before = assets.size;
+        for (const a of page.assets ?? []) {
+          assets.set(`${contextID}_${a.assetid}`, { ...a, contextid: contextID, trade_protected: contextID === "16" });
+        }
+        for (const d of page.descriptions ?? []) descriptions.set(`${d.classid}_${d.instanceid}`, d);
+        for (const ap of page.asset_properties ?? []) assetProperties.set(`${contextID}_${ap.assetid}`, { ...ap, contextid: contextID });
 
-    const next: string | undefined = page.last_assetid;
-    // Done when Steam stops handing out a cursor / says no more items.
-    if (!next || page.more_items === false) break;
-    // Guard against an endless loop if Steam repeats a page.
-    if (assets.size === before || next === cursor) break;
-    cursor = next;
-    if (pages > 200) throw new Error("Too many inventory pages, aborting");
+        const next: string | undefined = page.last_assetid;
+        // Done when Steam stops handing out a cursor / says no more items.
+        if (!next || page.more_items === false) break;
+        // Guard against an endless loop if Steam repeats a page.
+        if (assets.size === before || next === cursor) break;
+        cursor = next;
+        if (ctx.pages > 200) throw new Error("Too many inventory pages, aborting");
+      }
+    } catch (e) {
+      // Never silently skip a context: report it so the caller sees the sync is incomplete.
+      ctx.error = String((e as Error)?.message || e);
+    }
+    ctx.fetched = Array.from(assets.keys()).filter((k) => k.startsWith(`${contextID}_`)).length;
   }
 
-  const missing = Math.max(0, total - assets.size);
+  const total = contexts.reduce((n, c) => n + c.total, 0);
+  const missing = contexts.reduce((n, c) => n + Math.max(0, c.total - c.fetched), 0);
+  const errors = contexts.filter((c) => c.error);
   return {
-    complete: missing === 0,
+    complete: missing === 0 && errors.length === 0,
     total_inventory_count: total,
     fetched_count: assets.size,
     missing_count: missing,
-    pages,
+    pages: contexts.reduce((n, c) => n + c.pages, 0),
+    contexts,
     assets: Array.from(assets.values()),
     descriptions: Array.from(descriptions.values()),
     asset_properties: Array.from(assetProperties.values()),
   };
 }
-

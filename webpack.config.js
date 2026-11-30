@@ -72,6 +72,7 @@ module.exports = (env, argv) => {
       popup: "./src/popup.tsx",
       background: "./src/background.ts",
       content: "./src/content.ts",
+      "trade-banner": "./src/trade-banner.ts",
     },
     output: {
       path: path.resolve(__dirname, `dist/${browserFolder}`),
