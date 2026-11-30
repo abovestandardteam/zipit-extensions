@@ -64,6 +64,44 @@ async function fetchSteamToken(env?: ZipitEnv): Promise<{ ok: boolean; error?: s
   }
 }
 
+// Pushes the user's full CS2 inventory (contexts 2 + 16) to the Zipit backend.
+// Endpoint contract (backend to implement): POST {api}/extension/inventory, JSON body =
+//   { steamid, complete, total_inventory_count, fetched_count, missing_count, pages, contexts,
+//     assets, descriptions, asset_properties }
+// The Steam token is NOT part of this payload.
+const INVENTORY_PUSH_PATH = "/extension/inventory";
+
+async function pushInventory(env?: ZipitEnv): Promise<{ ok: boolean; error?: string; fetched?: number }> {
+  try {
+    env = env ?? (await getActiveEnv());
+    const { steamToken } = await chrome.storage.local.get("steamToken");
+    const inventory = await fetchAllSteamInventory(steamToken?.steamID);
+    const steamID = steamToken?.steamID ?? (await getSteamAuth()).steamID;
+
+    const res = await fetch(`${apiUrl(env)}${INVENTORY_PUSH_PATH}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ steamid: steamID, ...inventory }),
+    });
+    const body = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(`Inventory push failed (HTTP ${res.status})`);
+
+    const result = { ok: true, fetched: inventory.fetched_count };
+    await chrome.storage.local.set({
+      inventoryPushDebug: {
+        at: new Date().toISOString(), ok: true, env, complete: inventory.complete,
+        fetched: inventory.fetched_count, missing: inventory.missing_count, response: body?.status ?? null,
+      },
+    });
+    return result;
+  } catch (error) {
+    const msg = String((error as Error)?.message || error);
+    console.error("Error pushing inventory:", error);
+    await chrome.storage.local.set({ inventoryPushDebug: { at: new Date().toISOString(), ok: false, error: msg } });
+    return { ok: false, error: msg };
+  }
+}
+
 async function updateExtensionStatus(steamID: any, status: any, env?: ZipitEnv) {
   try {
     env = env ?? (await getActiveEnv());
@@ -113,7 +151,10 @@ chrome.runtime.onSuspend.addListener(async () => {
 // Listen for the alarm and fetch the token
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "fetchSteamTokenAlarm") {
-    fetchSteamToken();
+    fetchSteamToken().then(async (r) => {
+      const { zipitTrackingEnabled } = await chrome.storage.local.get("zipitTrackingEnabled");
+      if (r.ok && zipitTrackingEnabled) pushInventory();
+    });
   }
 });
 
@@ -125,8 +166,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return false;
   }
   fetchSteamToken().then(async (result) => {
-    if (result.ok) await chrome.storage.local.set({ zipitTrackingEnabled: true });
-    sendResponse(result);
+    if (!result.ok) return sendResponse(result);
+    await chrome.storage.local.set({ zipitTrackingEnabled: true });
+    const inv = await pushInventory();
+    sendResponse(inv.ok ? { ok: true } : { ok: false, error: `Inventory sync failed: ${inv.error}` });
   });
   return true;
 });
