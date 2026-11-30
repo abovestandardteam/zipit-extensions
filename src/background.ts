@@ -9,6 +9,8 @@ import {
 import { pushInventory } from "./lib/services/inventory_push";
 import { isTrustedOrigin } from "./lib/utils/origin";
 import { StorageKey } from "./lib/storage/keys";
+import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
+import { cancelTradeOffer } from "./lib/bridge/handlers/cancel_trade_offer";
 
 // Re-creating an existing alarm just resets its schedule, so this is safe to call on every
 // service worker start - not only on install/update - in case the alarm was ever missed.
@@ -16,6 +18,10 @@ chrome.alarms.create(STEAM_TOKEN_ALARM, { periodInMinutes: STEAM_TOKEN_ALARM_PER
 
 // Run the function when the extension starts
 fetchSteamToken();
+
+// Trade tracking (only after the user clicked Enable on the tradeoffers banner).
+registerTradeAlarmIfEnabled();
+pingTradeStatusIfStale();
 
 chrome.runtime.onInstalled.addListener(async () => {
   chrome.storage.local.set({ [StorageKey.EXTENSION_INSTALLED]: true });
@@ -37,6 +43,7 @@ chrome.runtime.onSuspend.addListener(async () => {
 
 // Alarm: re-sync the token, and the inventory too if the user opted in via the banner.
 chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === TRADE_PING_ALARM) pingTradeStatus();
   if (alarm.name === STEAM_TOKEN_ALARM) {
     fetchSteamToken().then(async (r) => {
       const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
@@ -55,6 +62,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   fetchSteamToken().then(async (result) => {
     if (!result.ok) return sendResponse(result);
     await chrome.storage.local.set({ [StorageKey.TRACKING_ENABLED]: true });
+    registerTradeAlarmIfEnabled();
     const inv = await pushInventory();
     sendResponse(inv.ok ? { ok: true } : { ok: false, error: `Inventory sync failed: ${inv.error}` });
   });
@@ -64,7 +72,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
 chrome.runtime.onMessageExternal.addListener(
   (
-    message: { ping?: boolean , command?:string; type?: string; offerID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
+    message: { ping?: boolean , command?:string; type?: string; offerID?: string; tradeID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
     sender: chrome.runtime.MessageSender,
     sendResponse: (response: any) => void
   ) => {
@@ -134,6 +142,15 @@ chrome.runtime.onMessageExternal.addListener(
   
     //   return true; // Tell Chrome this is async
     // }
+
+    if (message.command === "cancelTradeOffer") {
+      if (!isTrustedOrigin(sender.origin)) {
+        sendResponse({ success: false, error: "Untrusted origin" });
+        return false;
+      }
+      cancelTradeOffer(String(message.offerID), message.tradeID).then((r) => sendResponse({ success: r.ok, error: r.error }));
+      return true;
+    }
 
     if (message.command === 'startAccept') {
       const { offerID, partnerID } = message;
