@@ -1,4 +1,4 @@
-import { environment } from "./environment";
+import { ZipitEnv, apiUrl, envFromOrigin, getActiveEnv, setActiveEnv } from "./environment";
 import { getSteamAuth, assertExpectedAccount, fetchAllSteamInventory, fetchSteamInventory } from "./steam";
 
 // So you can always answer "is it even trying?" from chrome.storage.local without having to
@@ -14,8 +14,9 @@ async function recordSyncAttempt(result: { ok: boolean; error?: string }) {
   });
 }
 
-async function fetchSteamToken(): Promise<{ ok: boolean; error?: string }> {
+async function fetchSteamToken(env?: ZipitEnv): Promise<{ ok: boolean; error?: string }> {
   try {
+    env = env ?? (await getActiveEnv());
     const auth = await getSteamAuth();
     console.log(`Steam auth read from ${auth.source} for steamID ${auth.steamID}`);
 
@@ -25,7 +26,7 @@ async function fetchSteamToken(): Promise<{ ok: boolean; error?: string }> {
       sessionid: auth.sessionID,
     };
 
-    const res = await fetch(`${environment.zipit_base_api_url_live}/add_steamloginsecure`, {
+    const res = await fetch(`${apiUrl(env)}/add_steamloginsecure`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -42,7 +43,7 @@ async function fetchSteamToken(): Promise<{ ok: boolean; error?: string }> {
     }
     console.log(`✅ Token updated in DB for steamID ${auth.steamID} at ${new Date().toISOString()}`);
 
-    await updateExtensionStatus(auth.steamID, 1);
+    await updateExtensionStatus(auth.steamID, 1, env);
 
     chrome.storage.local.set({
       steamToken: {
@@ -63,10 +64,11 @@ async function fetchSteamToken(): Promise<{ ok: boolean; error?: string }> {
   }
 }
 
-async function updateExtensionStatus(steamID: any, status: any) {
+async function updateExtensionStatus(steamID: any, status: any, env?: ZipitEnv) {
   try {
+    env = env ?? (await getActiveEnv());
     const req = { extension_status: status, steamid: steamID };
-    const res = await fetch(`${environment.zipit_base_api_url_live}/extension_status`, {
+    const res = await fetch(`${apiUrl(env)}/extension_status`, {
       credentials: "include",
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -179,7 +181,10 @@ chrome.runtime.onMessageExternal.addListener(
 
     if (message.ping) {
       // Reply only after the token has been pushed to the backend, so the page can safely continue.
-      fetchSteamToken().then((result) =>
+      // The requesting site decides the backend: staging site -> staging API, live site -> live API.
+      const callerEnv = envFromOrigin(sender.origin);
+      if (callerEnv) setActiveEnv(callerEnv);
+      fetchSteamToken(callerEnv ?? undefined).then((result) =>
         sendResponse({ success: result.ok, tokenUpdated: result.ok, error: result.error, message: "Hello from Chrome Extension!" })
       );
       return true;

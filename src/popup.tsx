@@ -3,7 +3,7 @@ import React, { useState, useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import "./popup.css"; // Importing CSS file
 import "./Fonts/fonts.css"; // Importing CSS file
-import { environment } from "./environment";
+import { apiUrl, loginUrl, getActiveEnv } from "./environment";
 import { getSteamAuth } from "./steam";
 
 const Popup: React.FC = () => {
@@ -23,7 +23,7 @@ const Popup: React.FC = () => {
         sessionid: auth.sessionID,
       };
 
-      const res = await fetch(`${environment.zipit_base_api_url_live}/add_steamloginsecure`, {
+      const res = await fetch(`${apiUrl(await getActiveEnv())}/add_steamloginsecure`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -80,8 +80,8 @@ const Popup: React.FC = () => {
     // });
   }, []);
 
-  const handleLogin = () => {
-    chrome.tabs.create({ url: environment.zipit_login });
+  const handleLogin = async () => {
+    chrome.tabs.create({ url: loginUrl(await getActiveEnv()) });
   };
 
 

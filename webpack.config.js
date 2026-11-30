@@ -56,6 +56,7 @@ const HtmlWebpackPlugin = require("html-webpack-plugin");
 const { CleanWebpackPlugin } = require("clean-webpack-plugin");
 const CopyWebpackPlugin = require("copy-webpack-plugin");
 const fs = require("fs");
+const webpack = require("webpack");
 
 module.exports = (env, argv) => {
   // Determine whether to use Chrome or Firefox manifest
@@ -66,7 +67,9 @@ module.exports = (env, argv) => {
   if (!fs.existsSync(manifestPath)) {
     throw new Error(`Manifest file not found: ${manifestPath}`);
   }
-  const browserFolder = isChrome ? "chrome" : "firefox";
+  // ZIPIT_ENV=staging -> staging API/site + "(Staging)" name; anything else -> live.
+  const zipitEnv = process.env.ZIPIT_ENV === "staging" ? "staging" : "live";
+  const browserFolder = `${isChrome ? "chrome" : "firefox"}${zipitEnv === "staging" ? "-staging" : ""}`;
   return {
     entry: {
       popup: "./src/popup.tsx",
@@ -110,7 +113,16 @@ module.exports = (env, argv) => {
         patterns: [
           { from: "public/img", to: "img" },
           { from: "icons", to: "icons", context: "." },
-          { from: manifestPath, to: "manifest.json" }, // Copy dynamic manifest
+          {
+            from: manifestPath,
+            to: "manifest.json",
+            transform: (content) => {
+              if (zipitEnv !== "staging") return content;
+              const m = JSON.parse(content.toString());
+              m.name = `${m.name} (Staging)`;
+              return JSON.stringify(m, null, 2);
+            },
+          },
           // { from: "public/icons", to: "icons" }, // Copy icons folder if exists
         ],
       }),

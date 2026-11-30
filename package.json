@@ -9,6 +9,10 @@
     "build": "webpack --mode production",
     "build:chrome": "cross-env BROWSER=chrome webpack",
     "build:firefox": "cross-env BROWSER=firefox webpack",
+    "build:chrome:staging": "cross-env BROWSER=chrome ZIPIT_ENV=staging webpack",
+    "build:chrome:live": "cross-env BROWSER=chrome ZIPIT_ENV=live webpack --mode production",
+    "build:firefox:staging": "cross-env BROWSER=firefox ZIPIT_ENV=staging webpack",
+    "build:firefox:live": "cross-env BROWSER=firefox ZIPIT_ENV=live webpack --mode production",
     "zip": "zip -r extension.zip dist/*"
   },
   "keywords": [],
