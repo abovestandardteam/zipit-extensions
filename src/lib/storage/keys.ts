@@ -1,0 +1,10 @@
+// Every chrome.storage.local key the extension uses, in one place.
+export enum StorageKey {
+  EXTENSION_INSTALLED = "extensionInstalled",
+  STEAM_TOKEN = "steamToken", // { token, steamID }
+  STEAM_SESSION_ID = "steamSessionID",
+  STEAM_TOKEN_SYNC_DEBUG = "steamTokenSyncDebug",
+  INVENTORY_PUSH_DEBUG = "inventoryPushDebug",
+  ZIPIT_ENV = "zipitEnv", // "live" | "staging"
+  TRACKING_ENABLED = "zipitTrackingEnabled", // user clicked Enable on the tradeoffers banner
+}

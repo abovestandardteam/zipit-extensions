@@ -5,7 +5,7 @@
 
 // module.exports = {
 //   entry: {
-//     popup: "./src/popup.tsx",
+//     popup: "./src/popup/popup.tsx",
 //     background: "./src/background.ts",
 //   },
 //   output: {
@@ -72,10 +72,10 @@ module.exports = (env, argv) => {
   const browserFolder = `${isChrome ? "chrome" : "firefox"}${zipitEnv === "staging" ? "-staging" : ""}`;
   return {
     entry: {
-      popup: "./src/popup.tsx",
+      popup: "./src/popup/popup.tsx",
       background: "./src/background.ts",
-      content: "./src/content.ts",
-      "trade-banner": "./src/trade-banner.ts",
+      content: "./src/lib/page_scripts/content.ts",
+      "trade-banner": "./src/lib/page_scripts/trade_offers.ts",
     },
     output: {
       path: path.resolve(__dirname, `dist/${browserFolder}`),

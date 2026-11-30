@@ -3,8 +3,8 @@ import React, { useState, useEffect } from "react";
 import ReactDOM from "react-dom/client";
 import "./popup.css"; // Importing CSS file
 import "./Fonts/fonts.css"; // Importing CSS file
-import { apiUrl, loginUrl, getActiveEnv } from "./environment";
-import { getSteamAuth } from "./steam";
+import { apiUrl, loginUrl, getActiveEnv } from "../environment";
+import { getSteamAuth } from "../lib/services/steam";
 
 const Popup: React.FC = () => {
   const [isLoggedIn, setIsLoggedIn] = useState<boolean | null>(null);

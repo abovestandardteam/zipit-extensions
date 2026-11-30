@@ -1,3 +1,5 @@
+import { AppId, ContextId } from "../types/steam_constants";
+
 export type SteamAuth = { steamID: string; token: string; sessionID: string; source: string };
 
 export function decodeJWTPayload(token: string): { sub?: unknown; exp?: unknown } | null {
@@ -46,7 +48,7 @@ export function assertExpectedAccount(auth: SteamAuth, expectedSteamID?: string)
 }
 
 // Context 2 = main inventory, 16 = trade-protected items (e.g. skins listed on the market since Valve's Mar 2026 update).
-export const INVENTORY_CONTEXTS = ["2", "16"] as const;
+export const INVENTORY_CONTEXTS = [String(ContextId.PRIMARY), String(ContextId.PROTECTED)];
 
 export async function fetchSteamInventory(
   auth: SteamAuth,
@@ -57,7 +59,7 @@ export async function fetchSteamInventory(
   const params = new URLSearchParams({
     access_token: auth.token,
     steamid: auth.steamID,
-    appid: "730",
+    appid: String(AppId.CSGO),
     contextid: contextID,
     count: String(count),
     get_descriptions: "true",
@@ -100,7 +102,7 @@ export async function fetchAllSteamInventory(expectedSteamID?: string) {
 
         const before = assets.size;
         for (const a of page.assets ?? []) {
-          assets.set(`${contextID}_${a.assetid}`, { ...a, contextid: contextID, trade_protected: contextID === "16" });
+          assets.set(`${contextID}_${a.assetid}`, { ...a, contextid: contextID, trade_protected: contextID === String(ContextId.PROTECTED) });
         }
         for (const d of page.descriptions ?? []) descriptions.set(`${d.classid}_${d.instanceid}`, d);
         for (const ap of page.asset_properties ?? []) assetProperties.set(`${contextID}_${ap.assetid}`, { ...ap, contextid: contextID });

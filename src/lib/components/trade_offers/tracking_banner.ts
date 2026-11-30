@@ -1,10 +1,10 @@
-// Injects a "Setup Steam Tracking on Zipit" banner on steamcommunity.com/*/tradeoffers
+// "Setup Steam Tracking on Zipit" banner component (like CSFloat's better_tracking.ts) on steamcommunity.com/*/tradeoffers
 // (same idea as the CSFloat extension's banner). Clicking Enable asks the background worker
 // to sync the Steam token to Zipit and remembers the opt-in in chrome.storage.local.
 
-const BANNER_ID = "zipit-tracking-banner";
+export const BANNER_ID = "zipit-tracking-banner";
 
-function createBanner(enabled: boolean): HTMLElement {
+export function createBanner(enabled: boolean): HTMLElement {
   const root = document.createElement("div");
   root.id = BANNER_ID;
   root.style.cssText =
@@ -46,13 +46,3 @@ function createBanner(enabled: boolean): HTMLElement {
   root.append(text, btn);
   return root;
 }
-
-async function inject() {
-  if (document.getElementById(BANNER_ID)) return;
-  const anchor = document.querySelector(".tradeoffer, .profile_leftcol, #tradeoffer_items_container, .maincontent");
-  if (!anchor?.parentElement) return;
-  const { zipitTrackingEnabled } = await chrome.storage.local.get("zipitTrackingEnabled");
-  anchor.parentElement.insertBefore(createBanner(!!zipitTrackingEnabled), anchor);
-}
-
-inject();
