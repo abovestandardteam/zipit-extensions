@@ -223,6 +223,32 @@ Sent after the extension has cancelled the Steam offer on the user's request (tr
 ```
 Mark the trade as cancelled by the seller.
 
+### 5.9 `POST /extension/listings` (proposed, cookie)
+Sent when the user clicks **List on Zipit** on a Steam inventory item and enters a price.
+```json
+{ "steamid": "7656...", "asset_id": "123456", "context_id": 2, "price_cents": 1250, "currency": "USD" }
+```
+Response (the extension requires `status: "success"`):
+```json
+{ "status": "success", "listing_id": "L1", "url": "https://zipit.gg/listing/L1" }
+```
+On failure return `{ "status": "error", "error": "message shown to the user" }`. Backend must check the asset is in the
+user's inventory snapshot (5.3), is tradable, and is not already listed. `context_id` 16 = trade-protected item.
+
+### 5.10 `GET /extension/profiles/{steamid64}` (proposed, cookie)
+Reputation badge shown on a Steam profile page (`steamcommunity.com/id/...`). Called for **any** profile the logged-in
+user visits, so return only public data. Return 404 for unknown users (the extension then shows nothing).
+```json
+{ "verified_trades": 42, "reversed_trades": 1, "joined_at": "2025-03-01T00:00:00Z", "flagged": false,
+  "profile_url": "https://zipit.gg/user/7656..." }
+```
+`flagged: true` shows a red warning. Rate-limit this route; it can be hit on every profile view.
+
+### 5.11 Trade offer auto-fill (no new endpoint)
+On `steamcommunity.com/tradeoffer/new/?partner=<accountid>` the extension calls **5.4 pending trades**, keeps trades where
+`role = "seller"`, `buyer_steam_id` equals the partner and `state` is `queued` or `pending`, and auto-selects each
+`asset_id` in the user's CS2 inventory (context 2). Make sure `buyer_steam_id` is the 17-digit SteamID64.
+
 ## 6. The trade ping (every minute, after opt-in)
 
 ```
@@ -285,6 +311,10 @@ chrome.storage.local.get("zipitTrackingEnabled", console.log)  // user clicked E
 | Offer state filter and send | `src/lib/alarms/offer_state.ts` |
 | Error report | `src/lib/alarms/error_report.ts` |
 | Cancel offer + cancel ping | `src/lib/bridge/handlers/cancel_trade_offer.ts` |
+| List item | `src/lib/bridge/handlers/list_item.ts`, UI `src/lib/components/inventory/list_item_modal.ts` |
+| Profile reputation | `src/lib/bridge/handlers/fetch_profile.ts`, UI `src/lib/components/profile/trust_badge.ts` |
+| Auto-fill | `src/lib/page_scripts/trade_offer.ts` (+ `trade_offer_page.ts` in page context) |
+| Enable/disable tracking (banner and popup) | `src/lib/services/tracking.ts`, `src/lib/bridge/internal_messages.ts` |
 | Steam trade history / offers calls | `src/lib/services/steam_trades.ts` |
 | Backend caller (base URL, cookie) | `src/lib/services/zipit_api.ts` |
 | Live/staging selection | `src/environment.ts` |

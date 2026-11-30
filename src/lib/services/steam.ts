@@ -11,15 +11,29 @@ export function decodeJWTPayload(token: string): { sub?: unknown; exp?: unknown 
   }
 }
 
+// Firefox with first-party isolation only returns cookies when firstPartyDomain is given; Chrome rejects that
+// option, so try the plain call first and fall back to it.
+async function getSteamCookie(name: string) {
+  const details: any = { url: "https://steamcommunity.com", name };
+  try {
+    const c = await chrome.cookies.get(details);
+    if (c) return c;
+  } catch {
+    /* fall through to the Firefox variant */
+  }
+  try {
+    return await chrome.cookies.get({ ...details, firstPartyDomain: "steamcommunity.com" });
+  } catch {
+    return null;
+  }
+}
+
 // Load steamcommunity.com first so Steam refreshes an expired login cookie, then read
 // steamLoginSecure ("<steamid>%7C%7C<jwt>"). Same flow as csfloat/extension PR #425.
 export async function getSteamAuth(): Promise<SteamAuth> {
   const resp = await fetch("https://steamcommunity.com", { credentials: "include" });
 
-  const [secure, session] = await Promise.all([
-    chrome.cookies.get({ url: "https://steamcommunity.com", name: "steamLoginSecure" }),
-    chrome.cookies.get({ url: "https://steamcommunity.com", name: "sessionid" }),
-  ]);
+  const [secure, session] = await Promise.all([getSteamCookie("steamLoginSecure"), getSteamCookie("sessionid")]);
   if (!secure?.value || !session?.value) {
     throw new Error("Steam cookies not found (not logged in to Steam).");
   }

@@ -80,6 +80,28 @@ const Popup: React.FC = () => {
     // });
   }, []);
 
+  // Steam tracking opt-in (same as the Enable button on the Steam trade offers page; also the way to enable it in Firefox).
+  const [tracking, setTracking] = useState<boolean | null>(null);
+  const [trackingBusy, setTrackingBusy] = useState(false);
+  const [trackingMsg, setTrackingMsg] = useState("");
+
+  useEffect(() => {
+    chrome.runtime.sendMessage({ type: "ZIPIT_GET_TRACKING" }, (res) => setTracking(!!res?.enabled));
+  }, []);
+
+  const toggleTracking = () => {
+    setTrackingBusy(true);
+    setTrackingMsg("");
+    chrome.runtime.sendMessage({ type: tracking ? "ZIPIT_DISABLE_TRACKING" : "ZIPIT_ENABLE_TRACKING" }, (res) => {
+      setTrackingBusy(false);
+      if (chrome.runtime.lastError || !res?.ok) {
+        setTrackingMsg(`Failed: ${res?.error ?? chrome.runtime.lastError?.message ?? "unknown error"}`);
+        return;
+      }
+      setTracking(!tracking);
+    });
+  };
+
   const handleLogin = async () => {
     chrome.tabs.create({ url: loginUrl(await getActiveEnv()) });
   };
@@ -153,6 +175,15 @@ const Popup: React.FC = () => {
           </svg>
           Login with Steam
         </button>
+      )}
+      {tracking !== null && (
+        <div style={{ marginTop: 12 }}>
+          <p>Steam tracking: {tracking ? "enabled" : "disabled"}</p>
+          <button onClick={toggleTracking} disabled={trackingBusy}>
+            {trackingBusy ? "Working..." : tracking ? "Disable tracking" : "Enable tracking"}
+          </button>
+          {trackingMsg && <p>{trackingMsg}</p>}
+        </div>
       )}
  <button onClick={handleAcceptClick}>Accept Offer</button>
     </div>

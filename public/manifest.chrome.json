@@ -8,27 +8,90 @@
     "48": "icons/48.png",
     "128": "icons/128.png"
   },
-  "permissions": ["storage", "alarms", "cookies"],
-  "optional_permissions": ["tabs"],
+  "permissions": [
+    "storage",
+    "alarms",
+    "cookies"
+  ],
+  "optional_permissions": [
+    "tabs"
+  ],
   "background": {
     "service_worker": "background.js"
   },
   "action": {
     "default_popup": "popup.html"
   },
-  "host_permissions": ["https://steamcommunity.com/*", "*://api.steampowered.com/*", "*://*.zipit.gg/*", "http://localhost:3000/"],
-  "optional_host_permissions": ["*://*.steampowered.com/*", "*://*.steampowered.com/*"],
+  "host_permissions": [
+    "https://steamcommunity.com/*",
+    "*://api.steampowered.com/*",
+    "*://*.zipit.gg/*",
+    "http://localhost:3000/"
+  ],
+  "optional_host_permissions": [
+    "*://*.steampowered.com/*",
+    "*://*.steampowered.com/*"
+  ],
   "externally_connectable": {
-    "matches": ["*://*.steamcommunity.com/*", "*://*.zipit.gg/*", "http://localhost:3000/*"]
+    "matches": [
+      "*://*.steamcommunity.com/*",
+      "*://*.zipit.gg/*",
+      "http://localhost:3000/*"
+    ]
   },
   "content_scripts": [
     {
-      "matches": ["http://localhost:3000/private/*"],
-      "js": ["content.js"]
+      "matches": [
+        "http://localhost:3000/private/*"
+      ],
+      "js": [
+        "content.js"
+      ]
     },
     {
-      "matches": ["https://steamcommunity.com/id/*/tradeoffers*", "https://steamcommunity.com/profiles/*/tradeoffers*"],
-      "js": ["trade-banner.js"]
+      "matches": [
+        "https://steamcommunity.com/id/*/tradeoffers*",
+        "https://steamcommunity.com/profiles/*/tradeoffers*"
+      ],
+      "js": [
+        "trade-banner.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://steamcommunity.com/tradeoffer/new/*"
+      ],
+      "js": [
+        "trade-offer.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://steamcommunity.com/id/*/inventory*",
+        "https://steamcommunity.com/profiles/*/inventory*"
+      ],
+      "js": [
+        "inventory.js"
+      ]
+    },
+    {
+      "matches": [
+        "https://steamcommunity.com/id/*",
+        "https://steamcommunity.com/profiles/*"
+      ],
+      "js": [
+        "profile.js"
+      ]
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "trade-offer-page.js"
+      ],
+      "matches": [
+        "https://steamcommunity.com/*"
+      ]
     }
   ]
 }

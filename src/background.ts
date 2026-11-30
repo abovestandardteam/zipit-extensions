@@ -10,6 +10,7 @@ import { pushInventory } from "./lib/services/inventory_push";
 import { isTrustedOrigin } from "./lib/utils/origin";
 import { StorageKey } from "./lib/storage/keys";
 import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
+import { registerInternalMessages } from "./lib/bridge/internal_messages";
 import { cancelTradeOffer } from "./lib/bridge/handlers/cancel_trade_offer";
 
 // Re-creating an existing alarm just resets its schedule, so this is safe to call on every
@@ -52,23 +53,8 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
-// Opt-in from the banner injected on steamcommunity.com/*/tradeoffers (lib/page_scripts/trade_offers.ts).
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type !== "ZIPIT_ENABLE_TRACKING") return false;
-  if (sender.id !== chrome.runtime.id || !sender.url?.startsWith("https://steamcommunity.com/")) {
-    sendResponse({ ok: false, error: "Untrusted sender" });
-    return false;
-  }
-  fetchSteamToken().then(async (result) => {
-    if (!result.ok) return sendResponse(result);
-    await chrome.storage.local.set({ [StorageKey.TRACKING_ENABLED]: true });
-    registerTradeAlarmIfEnabled();
-    const inv = await pushInventory();
-    sendResponse(inv.ok ? { ok: true } : { ok: false, error: `Inventory sync failed: ${inv.error}` });
-  });
-  return true;
-});
-
+// Messages from our own content scripts and popup (banner, auto-fill, listing, profile badge).
+registerInternalMessages();
 
 chrome.runtime.onMessageExternal.addListener(
   (

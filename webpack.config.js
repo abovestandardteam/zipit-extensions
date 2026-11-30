@@ -76,6 +76,10 @@ module.exports = (env, argv) => {
       background: "./src/background.ts",
       content: "./src/lib/page_scripts/content.ts",
       "trade-banner": "./src/lib/page_scripts/trade_offers.ts",
+      "trade-offer": "./src/lib/page_scripts/trade_offer.ts",
+      "trade-offer-page": "./src/lib/page_scripts/trade_offer_page.ts",
+      inventory: "./src/lib/page_scripts/inventory.ts",
+      profile: "./src/lib/page_scripts/profile.ts",
     },
     output: {
       path: path.resolve(__dirname, `dist/${browserFolder}`),
