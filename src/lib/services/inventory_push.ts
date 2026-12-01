@@ -13,12 +13,14 @@ export async function pushInventory(env?: ZipitEnv): Promise<{ ok: boolean; erro
   try {
     env = env ?? (await getActiveEnv());
     const { [StorageKey.STEAM_TOKEN]: steamToken } = await chrome.storage.local.get(StorageKey.STEAM_TOKEN);
+    const { [StorageKey.ZIPIT_AUTH_TOKEN]: authToken } = await chrome.storage.local.get(StorageKey.ZIPIT_AUTH_TOKEN);
+    if (!authToken) throw new Error("No Zipit auth token - the site hasn't pinged the extension yet.");
     const inventory = await fetchAllSteamInventory(steamToken?.steamID);
     const steamID = steamToken?.steamID ?? (await getSteamAuth()).steamID;
 
     const res = await fetch(`${apiUrl(env)}${INVENTORY_PUSH_PATH}`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ steamid: steamID, ...inventory }),
     });
     const body = await res.json().catch(() => null);

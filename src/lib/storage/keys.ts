@@ -9,4 +9,5 @@ export enum StorageKey {
   LAST_TRADE_PING = "zipitLastTradePing",
   TRADE_PING_DEBUG = "zipitTradePingDebug",
   TRACKING_ENABLED = "zipitTrackingEnabled", // user clicked Enable on the tradeoffers banner
+  ZIPIT_AUTH_TOKEN = "zipitAuthToken", // bearer token for /extension/* calls, minted by the site on ping
 }

@@ -58,7 +58,7 @@ registerInternalMessages();
 
 chrome.runtime.onMessageExternal.addListener(
   (
-    message: { ping?: boolean , command?:string; type?: string; offerID?: string; tradeID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
+    message: { ping?: boolean; extensionToken?: string; command?:string; type?: string; offerID?: string; tradeID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
     sender: chrome.runtime.MessageSender,
     sendResponse: (response: any) => void
   ) => {
@@ -96,6 +96,11 @@ chrome.runtime.onMessageExternal.addListener(
       // The requesting site decides the backend: staging site -> staging API, live site -> live API.
       const callerEnv = envFromOrigin(sender.origin);
       if (callerEnv) setActiveEnv(callerEnv);
+      // The site mints this via POST /extension/issue-token and hands it over here - it's
+      // the bearer token every /extension/* call authenticates with (see zipit_api.ts).
+      if (message.extensionToken) {
+        chrome.storage.local.set({ [StorageKey.ZIPIT_AUTH_TOKEN]: message.extensionToken });
+      }
       fetchSteamToken(callerEnv ?? undefined).then((result) =>
         sendResponse({ success: result.ok, tokenUpdated: result.ok, error: result.error, message: "Hello from Chrome Extension!" })
       );
