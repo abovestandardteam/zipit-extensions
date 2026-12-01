@@ -19,9 +19,7 @@
   "background": {
     "service_worker": "background.js"
   },
-  "action": {
-    "default_popup": "popup.html"
-  },
+  "action": {},
   "host_permissions": [
     "https://steamcommunity.com/*",
     "*://api.steampowered.com/*",
