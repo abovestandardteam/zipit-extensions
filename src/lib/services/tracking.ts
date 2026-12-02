@@ -14,7 +14,7 @@ export async function enableTracking(): Promise<{ ok: boolean; error?: string }>
   if (!token.ok) return token;
   await chrome.storage.local.set({ [StorageKey.TRACKING_ENABLED]: true });
   await registerTradeAlarmIfEnabled();
-  const inv = await pushInventory();
+  const inv = await pushInventory(undefined, { force: true });
   return inv.ok ? { ok: true } : { ok: false, error: `Inventory sync failed: ${inv.error}` };
 }
 
