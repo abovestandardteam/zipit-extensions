@@ -3,7 +3,8 @@ import { StorageKey } from "../storage/keys";
 // Shared "don't hammer Steam" guard. When Steam answers 429/403 every Steam caller (token sync,
 // inventory, trade ping) stops until a cooldown passes. Each repeated failure doubles the wait.
 const BASE_WAIT_MS = 5 * 60 * 1000;
-const MAX_WAIT_MS = 6 * 60 * 60 * 1000;
+const MAX_WAIT_MS = 60 * 60 * 1000;
+const FORBIDDEN_WAIT_MS = 2 * 60 * 1000; // 403 is usually an expired token, which re-login fixes - never escalate it
 
 type Block = { until: number; strikes: number };
 
@@ -23,14 +24,18 @@ export async function assertSteamNotBlocked(): Promise<void> {
   }
 }
 
-// Call after every Steam HTTP response. 429/403 start (or extend) the cooldown, a success clears it.
+// Call after every Steam HTTP response. 429 starts (and doubles) the cooldown, 403 a short fixed one, a success clears it.
 export async function recordSteamResponse(resp: Response): Promise<void> {
   try {
     if (resp.ok) {
       if (await readBlock()) await chrome.storage.local.remove(StorageKey.STEAM_BLOCKED_UNTIL as string);
       return;
     }
-    if (resp.status !== 429 && resp.status !== 403) return;
+    if (resp.status === 403) {
+      await chrome.storage.local.set({ [StorageKey.STEAM_BLOCKED_UNTIL]: { until: Date.now() + FORBIDDEN_WAIT_MS, strikes: 0 } });
+      return;
+    }
+    if (resp.status !== 429) return;
     const prev = await readBlock();
     const strikes = (prev?.strikes ?? 0) + 1;
     const retryAfter = Number(resp.headers?.get?.("retry-after")) * 1000;

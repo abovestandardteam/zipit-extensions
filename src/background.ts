@@ -48,7 +48,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === STEAM_TOKEN_ALARM) {
     fetchSteamToken(undefined, { force: true }).then(async (r) => {
       const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
-      if (r.ok && stored[StorageKey.TRACKING_ENABLED]) pushInventory(undefined, { force: true });
+      if (r.ok && stored[StorageKey.TRACKING_ENABLED]) pushInventory();
     });
   }
 });
@@ -101,21 +101,10 @@ chrome.runtime.onMessageExternal.addListener(
       if (message.extensionToken) {
         chrome.storage.local.set({ [StorageKey.ZIPIT_AUTH_TOKEN]: message.extensionToken });
       }
-      // ONE ping does both jobs: sync the token (forced - the user just logged in, possibly as a
-      // different Steam account), then push the inventory so the site's inventory page has data.
-      // pushInventory is single-flight and throttled per account, so repeated pings stay cheap.
-      (async () => {
-        const result = await fetchSteamToken(callerEnv ?? undefined, { force: true });
-        const inv = result.ok ? await pushInventory(callerEnv ?? undefined) : null;
-        sendResponse({
-          success: result.ok,
-          tokenUpdated: result.ok,
-          inventoryUpdated: inv?.ok ?? false,
-          inventoryError: inv && !inv.ok ? inv.error : undefined,
-          error: result.error,
-          message: "Hello from Chrome Extension!",
-        });
-      })();
+      // Forced: the user just logged in (possibly as a different Steam account), so never skip the sync.
+      fetchSteamToken(callerEnv ?? undefined, { force: true }).then((result) =>
+        sendResponse({ success: result.ok, tokenUpdated: result.ok, error: result.error, message: "Hello from Chrome Extension!" })
+      );
       return true;
     }
 

@@ -50,7 +50,7 @@ messaged the extension: **live**. The extension does not send to both at once.
 
 | # | Trigger | What the extension does |
 |---|---|---|
-| A | Zipit site sends `{ ping: true }` to the extension | Syncs the Steam token, then pushes the inventory (`POST /extension/inventory`, skipped if this account was pushed in the last 10 min), then replies to the site. Also sets the active environment from the site's origin. |
+| A | Zipit site sends `{ ping: true }` to the extension | Syncs the Steam token, then replies to the site. Also sets the active environment from the site's origin. |
 | B | Extension start / browser start | Syncs the Steam token (call 5.1). |
 | C | Every **120 minutes** (alarm `fetchSteamTokenAlarm`) | Syncs the token. If the user opted in (clicked Enable) also pushes the inventory (5.3). |
 | D | User clicks **Enable** on steamcommunity.com/.../tradeoffers | Syncs token, saves opt-in, starts the trade ping alarm, pushes inventory. Shows an error on the page if any step fails. |
@@ -274,7 +274,7 @@ Sent with `chrome.runtime.sendMessage(EXTENSION_ID, message, callback)`. The ext
 
 | Message | Response | Purpose |
 |---|---|---|
-| `{ ping: true }` | `{ success, tokenUpdated, error?, message }` | Syncs the token and pushes the inventory **before** replying, so the site can continue safely. Reply also has `inventoryUpdated` / `inventoryError`. Also selects live/staging. |
+| `{ ping: true }` | `{ success, tokenUpdated, error?, message }` | Syncs the token to the backend **before** replying, so the site can continue safely. Also selects live/staging. |
 | `{ command: "fetchAllInventory", steamID? }` | `{ success, data }` | Full inventory (both contexts) returned to the page. `data` has the same shape as 5.3 without `steamid`. Fails if `steamID` differs from the logged-in Steam account. |
 | `{ command: "fetchInventory", steamID?, startAssetID?, count? }` | `{ success, data }` | One page of the main inventory. |
 | `{ command: "startAccept", offerID, partnerID }` | `{ success: true }` | Opens the Steam offer page and auto-accepts it (buyer side). |
