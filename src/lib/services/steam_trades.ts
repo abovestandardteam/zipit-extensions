@@ -1,10 +1,13 @@
 import type { SteamAuth } from "./steam";
+import { assertSteamNotBlocked, recordSteamResponse, steamHttpError } from "./steam_guard";
 import { AppId } from "../types/steam_constants";
 import type { OfferStatusEntry, TradeHistoryEntry } from "../types/zipit_trade";
 
 async function steamApi(path: string, params: Record<string, string>) {
+  await assertSteamNotBlocked();
   const resp = await fetch(`https://api.steampowered.com/IEconService/${path}/v1/?${new URLSearchParams(params)}`);
-  if (!resp.ok) throw new Error(`Steam ${path} failed (HTTP ${resp.status})`);
+  await recordSteamResponse(resp);
+  if (!resp.ok) throw steamHttpError(`Steam ${path}`, resp.status);
   const body = await resp.json().catch(() => null);
   if (!body?.response) throw new Error(`Invalid response from Steam ${path}`);
   return body.response;

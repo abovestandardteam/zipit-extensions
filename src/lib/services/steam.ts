@@ -1,4 +1,5 @@
 import { AppId, ContextId } from "../types/steam_constants";
+import { assertSteamNotBlocked, recordSteamResponse, steamHttpError } from "./steam_guard";
 
 export type SteamAuth = { steamID: string; token: string; sessionID: string; source: string };
 
@@ -28,10 +29,24 @@ async function getSteamCookie(name: string) {
   }
 }
 
+// Short in-memory cache for frequent callers (trade ping): avoids reloading steamcommunity.com every time.
+const AUTH_CACHE_MS = 5 * 60 * 1000;
+let authCache: { auth: SteamAuth; at: number } | null = null;
+function isExpiringSoon(token: string): boolean {
+  const exp = decodeJWTPayload(token)?.exp;
+  return typeof exp !== "number" || exp * 1000 <= Date.now() + 60_000;
+}
+
 // Load steamcommunity.com first so Steam refreshes an expired login cookie, then read
 // steamLoginSecure ("<steamid>%7C%7C<jwt>"). Same flow as csfloat/extension PR #425.
-export async function getSteamAuth(): Promise<SteamAuth> {
+export async function getSteamAuth(opts: { useCache?: boolean } = {}): Promise<SteamAuth> {
+  if (opts.useCache && authCache && authCache.at > Date.now() - AUTH_CACHE_MS && !isExpiringSoon(authCache.auth.token)) {
+    return authCache.auth;
+  }
+  await assertSteamNotBlocked();
   const resp = await fetch("https://steamcommunity.com", { credentials: "include" });
+
+  await recordSteamResponse(resp);
 
   const [secure, session] = await Promise.all([getSteamCookie("steamLoginSecure"), getSteamCookie("sessionid")]);
   if (!secure?.value || !session?.value) {
@@ -50,7 +65,9 @@ export async function getSteamAuth(): Promise<SteamAuth> {
   if (typeof sub === "string" && sub !== steamID) {
     throw new Error("Steam ID in cookie does not match token.");
   }
-  return { steamID, token, sessionID: session.value, source: "cookies" };
+  const auth: SteamAuth = { steamID, token, sessionID: session.value, source: "cookies" };
+  authCache = { auth, at: Date.now() };
+  return auth;
 }
 
 
@@ -62,6 +79,7 @@ export function assertExpectedAccount(auth: SteamAuth, expectedSteamID?: string)
 }
 
 // Context 2 = main inventory, 16 = trade-protected items (e.g. skins listed on the market since Valve's Mar 2026 update).
+const PAGE_DELAY_MS = 500;
 export const INVENTORY_CONTEXTS = [String(ContextId.PRIMARY), String(ContextId.PROTECTED)];
 
 export async function fetchSteamInventory(
@@ -81,14 +99,16 @@ export async function fetchSteamInventory(
   });
   if (startAssetID) params.set("start_assetid", startAssetID);
 
-  // Retry rate limits / transient Steam errors so a page is never silently skipped.
+  // Retry transient Steam errors (5xx). A 429/403 is NOT retried: it starts a cooldown for all Steam calls.
+  await assertSteamNotBlocked();
   let resp: Response | undefined;
   for (let attempt = 0; attempt < 4; attempt++) {
     resp = await fetch(`https://api.steampowered.com/IEconService/GetInventoryItemsWithDescriptions/v1/?${params}`);
-    if (resp.ok || (resp.status !== 429 && resp.status < 500)) break;
+    await recordSteamResponse(resp);
+    if (resp.ok || resp.status < 500) break;
     await new Promise((r) => setTimeout(r, 1500 * 2 ** attempt));
   }
-  if (!resp || !resp.ok) throw new Error(`Steam inventory request failed (HTTP ${resp?.status})`);
+  if (!resp || !resp.ok) throw steamHttpError("Steam inventory request", resp?.status ?? 0);
   const body = await resp.json().catch(() => null);
   if (!body?.response) throw new Error("Invalid response from Steam API");
   return body.response; // { assets, descriptions, asset_properties, last_assetid, total_inventory_count }
@@ -127,6 +147,7 @@ export async function fetchAllSteamInventory(expectedSteamID?: string) {
         // Guard against an endless loop if Steam repeats a page.
         if (assets.size === before || next === cursor) break;
         cursor = next;
+        await new Promise((r) => setTimeout(r, PAGE_DELAY_MS)); // be gentle between pages
         if (ctx.pages > 200) throw new Error("Too many inventory pages, aborting");
       }
     } catch (e) {

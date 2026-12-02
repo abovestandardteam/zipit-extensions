@@ -32,7 +32,7 @@ export async function pingTradeStatus(): Promise<{ ok: boolean; error?: string }
     pending = res.trades ?? [];
     if (pending.length === 0) return { ok: true }; // not actively trading, nothing to verify
 
-    const auth = await getSteamAuth();
+    const auth = await getSteamAuth({ useCache: true });
     const [history, offers] = await Promise.all([getTradeHistory(auth), getTradeOffers(auth)]);
     const h = await pingTradeHistory(history, pending, auth.steamID);
     const o = await pingOfferStates(offers, pending, auth.steamID);

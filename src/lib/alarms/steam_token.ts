@@ -19,9 +19,23 @@ async function recordSyncAttempt(result: { ok: boolean; error?: string }) {
   });
 }
 
-export async function fetchSteamToken(env?: ZipitEnv): Promise<{ ok: boolean; error?: string }> {
+const MIN_SYNC_GAP_MS = 10 * 60 * 1000; // automatic triggers (worker start, site ping) skip if synced this recently
+const FAILED_RETRY_GAP_MS = 2 * 60 * 1000; // ...and don't retry a failed sync more often than this
+
+// force=true (banner/popup clicks, the 2h alarm) always syncs. Everything else is throttled so
+// service-worker restarts and repeated site pings don't turn into a burst of Steam + backend calls.
+export async function fetchSteamToken(env?: ZipitEnv, opts: { force?: boolean } = {}): Promise<{ ok: boolean; error?: string }> {
   try {
     env = env ?? (await getActiveEnv());
+    if (!opts.force) {
+      const s = await chrome.storage.local.get([StorageKey.STEAM_TOKEN_LAST_OK, StorageKey.STEAM_TOKEN_SYNC_DEBUG]);
+      const lastOk = s[StorageKey.STEAM_TOKEN_LAST_OK] as { at: number; env: string } | undefined;
+      if (lastOk && lastOk.env === env && Date.now() - lastOk.at < MIN_SYNC_GAP_MS) return { ok: true };
+      const dbg = s[StorageKey.STEAM_TOKEN_SYNC_DEBUG] as { lastAttemptAt: string; ok: boolean; error: string | null } | undefined;
+      if (dbg && !dbg.ok && Date.now() - Date.parse(dbg.lastAttemptAt) < FAILED_RETRY_GAP_MS) {
+        return { ok: false, error: dbg.error ?? "recent sync failed, waiting before retry" };
+      }
+    }
     const auth = await getSteamAuth();
     console.log(`Steam auth read from ${auth.source} for steamID ${auth.steamID}`);
 
@@ -59,6 +73,7 @@ export async function fetchSteamToken(env?: ZipitEnv): Promise<{ ok: boolean; er
     }, () => {
       console.log(`Steam token, ID, and sessionID saved.`);
     });
+    await chrome.storage.local.set({ [StorageKey.STEAM_TOKEN_LAST_OK]: { at: Date.now(), env } });
     await recordSyncAttempt({ ok: true });
     return { ok: true };
   } catch (error) {

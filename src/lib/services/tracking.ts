@@ -10,7 +10,7 @@ export async function isTrackingEnabled(): Promise<boolean> {
 
 // Opt-in (banner Enable button or popup toggle): sync token, remember the choice, start trade pings, push inventory.
 export async function enableTracking(): Promise<{ ok: boolean; error?: string }> {
-  const token = await fetchSteamToken();
+  const token = await fetchSteamToken(undefined, { force: true });
   if (!token.ok) return token;
   await chrome.storage.local.set({ [StorageKey.TRACKING_ENABLED]: true });
   await registerTradeAlarmIfEnabled();

@@ -46,7 +46,7 @@ chrome.runtime.onSuspend.addListener(async () => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TRADE_PING_ALARM) pingTradeStatus();
   if (alarm.name === STEAM_TOKEN_ALARM) {
-    fetchSteamToken().then(async (r) => {
+    fetchSteamToken(undefined, { force: true }).then(async (r) => {
       const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
       if (r.ok && stored[StorageKey.TRACKING_ENABLED]) pushInventory();
     });

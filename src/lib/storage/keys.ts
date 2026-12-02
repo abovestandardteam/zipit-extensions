@@ -3,6 +3,8 @@ export enum StorageKey {
   EXTENSION_INSTALLED = "extensionInstalled",
   STEAM_TOKEN = "steamToken", // { token, steamID }
   STEAM_SESSION_ID = "steamSessionID",
+  STEAM_BLOCKED_UNTIL = "steamBlockedUntil", // { until, strikes } cooldown after Steam 429/403
+  STEAM_TOKEN_LAST_OK = "steamTokenLastOk", // { at, env } last successful token sync (throttle)
   STEAM_TOKEN_SYNC_DEBUG = "steamTokenSyncDebug",
   INVENTORY_PUSH_DEBUG = "inventoryPushDebug",
   ZIPIT_ENV = "zipitEnv", // "live" | "staging"
