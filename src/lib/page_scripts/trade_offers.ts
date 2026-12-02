@@ -4,10 +4,14 @@ import { StorageKey } from "../storage/keys";
 
 async function inject() {
   if (document.getElementById(BANNER_ID)) return;
-  const anchor = document.querySelector(".tradeoffer, .profile_leftcol, #tradeoffer_items_container, .maincontent");
-  if (!anchor?.parentElement) return;
+  // Prefer the left content column so the banner matches the offers' width (not the full-width page wrapper).
+  const column = document.querySelector(".profile_leftcol");
+  const anchor = column ?? document.querySelector(".tradeoffer, #tradeoffer_items_container, .maincontent");
+  if (!anchor) return;
   const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
-  anchor.parentElement.insertBefore(createBanner(!!stored[StorageKey.TRACKING_ENABLED]), anchor);
+  const banner = createBanner(!!stored[StorageKey.TRACKING_ENABLED]);
+  if (column) column.prepend(banner);
+  else anchor.parentElement?.insertBefore(banner, anchor);
 }
 
 inject();

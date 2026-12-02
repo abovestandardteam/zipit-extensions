@@ -19,9 +19,33 @@ async function recordSyncAttempt(result: { ok: boolean; error?: string }) {
   });
 }
 
-export async function fetchSteamToken(env?: ZipitEnv): Promise<{ ok: boolean; error?: string }> {
+const MIN_SYNC_GAP_MS = 10 * 60 * 1000; // automatic triggers (worker start, site ping) skip if synced this recently
+const FAILED_RETRY_GAP_MS = 2 * 60 * 1000; // ...and don't retry a failed sync more often than this
+
+// force=true (banner/popup clicks, the 2h alarm) always syncs. Everything else is throttled so
+// service-worker restarts and repeated site pings don't turn into a burst of Steam + backend calls.
+type SyncResult = { ok: boolean; error?: string };
+let inFlight: Promise<SyncResult> | null = null;
+
+// Single-flight: a double-clicked Confirm, a page-load ping and a worker start that overlap share ONE
+// Steam page load + backend call instead of each making their own.
+export function fetchSteamToken(env?: ZipitEnv, opts: { force?: boolean } = {}): Promise<SyncResult> {
+  if (!inFlight) inFlight = syncSteamToken(env, opts).finally(() => (inFlight = null));
+  return inFlight;
+}
+
+async function syncSteamToken(env?: ZipitEnv, opts: { force?: boolean } = {}): Promise<SyncResult> {
   try {
     env = env ?? (await getActiveEnv());
+    if (!opts.force) {
+      const s = await chrome.storage.local.get([StorageKey.STEAM_TOKEN_LAST_OK, StorageKey.STEAM_TOKEN_SYNC_DEBUG]);
+      const lastOk = s[StorageKey.STEAM_TOKEN_LAST_OK] as { at: number; env: string } | undefined;
+      if (lastOk && lastOk.env === env && Date.now() - lastOk.at < MIN_SYNC_GAP_MS) return { ok: true };
+      const dbg = s[StorageKey.STEAM_TOKEN_SYNC_DEBUG] as { lastAttemptAt: string; ok: boolean; error: string | null } | undefined;
+      if (dbg && !dbg.ok && Date.now() - Date.parse(dbg.lastAttemptAt) < FAILED_RETRY_GAP_MS) {
+        return { ok: false, error: dbg.error ?? "recent sync failed, waiting before retry" };
+      }
+    }
     const auth = await getSteamAuth();
     console.log(`Steam auth read from ${auth.source} for steamID ${auth.steamID}`);
 
@@ -59,6 +83,7 @@ export async function fetchSteamToken(env?: ZipitEnv): Promise<{ ok: boolean; er
     }, () => {
       console.log(`Steam token, ID, and sessionID saved.`);
     });
+    await chrome.storage.local.set({ [StorageKey.STEAM_TOKEN_LAST_OK]: { at: Date.now(), env } });
     await recordSyncAttempt({ ok: true });
     return { ok: true };
   } catch (error) {

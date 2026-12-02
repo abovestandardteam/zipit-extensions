@@ -139,6 +139,17 @@ const Popup: React.FC = () => {
       }
     );
   };
+  // Referenced only by the commented-out JSX below; kept here so TS's noUnusedLocals doesn't fail the build.
+  void isLoggedIn;
+  void steamLoginSecure;
+  void trackingBusy;
+  void trackingMsg;
+  void toggleTracking;
+  void handleLogin;
+  void handleAcceptClick;
+
+  return null;
+  /* Popup UI disabled - showing nothing when the toolbar icon is clicked.
   return (
     <div className='popup-container'>
       <div className='zipit-logo'>
@@ -188,6 +199,7 @@ const Popup: React.FC = () => {
  <button onClick={handleAcceptClick}>Accept Offer</button>
     </div>
   );
+  */
 };
 
 const root = ReactDOM.createRoot(document.getElementById("root") as HTMLElement);

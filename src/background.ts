@@ -7,9 +7,11 @@ import {
   updateExtensionStatus,
 } from "./lib/alarms/steam_token";
 import { pushInventory } from "./lib/services/inventory_push";
+import { isTrackingEnabled } from "./lib/services/tracking";
 import { isTrustedOrigin } from "./lib/utils/origin";
 import { StorageKey } from "./lib/storage/keys";
 import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
+import { INVENTORY_ALARM, pollInventory, registerInventoryAlarmIfEnabled } from "./lib/alarms/inventory_poll";
 import { registerInternalMessages } from "./lib/bridge/internal_messages";
 import { cancelTradeOffer } from "./lib/bridge/handlers/cancel_trade_offer";
 
@@ -22,6 +24,7 @@ fetchSteamToken();
 
 // Trade tracking (only after the user clicked Enable on the tradeoffers banner).
 registerTradeAlarmIfEnabled();
+registerInventoryAlarmIfEnabled();
 pingTradeStatusIfStale();
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -42,27 +45,46 @@ chrome.runtime.onSuspend.addListener(async () => {
   }
 });
 
-// Alarm: re-sync the token, and the inventory too if the user opted in via the banner.
+// Alarms: token re-sync every 2h; inventory poll every 2 min (tracking on); trade ping every 1 min (see alarms/*).
+// The inventory is also pushed on Enable, on the site's "pushInventory" command, and after an accepted offer.
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TRADE_PING_ALARM) pingTradeStatus();
-  if (alarm.name === STEAM_TOKEN_ALARM) {
-    fetchSteamToken().then(async (r) => {
-      const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
-      if (r.ok && stored[StorageKey.TRACKING_ENABLED]) pushInventory();
-    });
-  }
+  if (alarm.name === INVENTORY_ALARM) pollInventory();
+  if (alarm.name === STEAM_TOKEN_ALARM) fetchSteamToken(undefined, { force: true });
 });
+
+// The site's Refresh button may be spammed: one push at a time, and not more often than this.
+const SITE_PUSH_MIN_GAP_MS = 60 * 1000;
+let sitePushInFlight: Promise<unknown> | null = null;
+let lastSitePushAt = 0;
 
 // Messages from our own content scripts and popup (banner, auto-fill, listing, profile badge).
 registerInternalMessages();
 
 chrome.runtime.onMessageExternal.addListener(
   (
-    message: { ping?: boolean , command?:string; type?: string; offerID?: string; tradeID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
+    message: { ping?: boolean; extensionToken?: string; command?:string; type?: string; offerID?: string; tradeID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
     sender: chrome.runtime.MessageSender,
     sendResponse: (response: any) => void
   ) => {
     console.log("Received message:", message);
+
+    if (message.command === "pushInventory") {
+      if (!isTrustedOrigin(sender.origin)) {
+        sendResponse({ success: false, error: "Untrusted origin" });
+        return false;
+      }
+      if (sitePushInFlight || Date.now() - lastSitePushAt < SITE_PUSH_MIN_GAP_MS) {
+        sendResponse({ success: true, skipped: true });
+        return false;
+      }
+      lastSitePushAt = Date.now();
+      const callerEnv = envFromOrigin(sender.origin);
+      sitePushInFlight = pushInventory(callerEnv ?? undefined)
+        .then((r) => sendResponse({ success: r.ok, error: r.error, fetched: r.fetched }))
+        .finally(() => (sitePushInFlight = null));
+      return true;
+    }
 
     if (message.command === "fetchAllInventory") {
       if (!isTrustedOrigin(sender.origin)) {
@@ -96,8 +118,21 @@ chrome.runtime.onMessageExternal.addListener(
       // The requesting site decides the backend: staging site -> staging API, live site -> live API.
       const callerEnv = envFromOrigin(sender.origin);
       if (callerEnv) setActiveEnv(callerEnv);
-      fetchSteamToken(callerEnv ?? undefined).then((result) =>
-        sendResponse({ success: result.ok, tokenUpdated: result.ok, error: result.error, message: "Hello from Chrome Extension!" })
+      // The site mints this via POST /extension/issue-token and hands it over here - it's
+      // the bearer token every /extension/* call authenticates with (see zipit_api.ts).
+      if (message.extensionToken) {
+        chrome.storage.local.set({ [StorageKey.ZIPIT_AUTH_TOKEN]: message.extensionToken });
+      }
+      // Forced: the user just logged in (possibly as a different Steam account), so never skip the sync.
+      // trackingEnabled lets the site (seller confirm) ask the user to enable Steam Tracking first.
+      fetchSteamToken(callerEnv ?? undefined, { force: true }).then(async (result) =>
+        sendResponse({
+          success: result.ok,
+          tokenUpdated: result.ok,
+          trackingEnabled: await isTrackingEnabled(),
+          error: result.error,
+          message: "Hello from Chrome Extension!",
+        })
       );
       return true;
     }
