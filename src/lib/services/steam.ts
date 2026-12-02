@@ -115,13 +115,13 @@ export async function fetchSteamInventory(
 }
 
 // Fetches EVERY page of EVERY inventory context and verifies nothing is missing before returning.
-export async function fetchAllSteamInventory(expectedSteamID?: string) {
+export async function fetchAllSteamInventory(expectedSteamID?: string, opts: { useCache?: boolean } = {}) {
   const assets = new Map<string, any>();
   const descriptions = new Map<string, any>();
   const assetProperties = new Map<string, any>();
   const contexts: { contextid: string; total: number; fetched: number; pages: number; error?: string }[] = [];
   // Authenticate once for the whole sync instead of reloading steamcommunity.com per page.
-  const auth = await getSteamAuth();
+  const auth = await getSteamAuth({ useCache: opts.useCache });
   assertExpectedAccount(auth, expectedSteamID);
 
   for (const contextID of INVENTORY_CONTEXTS) {
