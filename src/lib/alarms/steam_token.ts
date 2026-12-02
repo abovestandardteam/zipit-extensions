@@ -24,7 +24,17 @@ const FAILED_RETRY_GAP_MS = 2 * 60 * 1000; // ...and don't retry a failed sync m
 
 // force=true (banner/popup clicks, the 2h alarm) always syncs. Everything else is throttled so
 // service-worker restarts and repeated site pings don't turn into a burst of Steam + backend calls.
-export async function fetchSteamToken(env?: ZipitEnv, opts: { force?: boolean } = {}): Promise<{ ok: boolean; error?: string }> {
+type SyncResult = { ok: boolean; error?: string };
+let inFlight: Promise<SyncResult> | null = null;
+
+// Single-flight: a double-clicked Confirm, a page-load ping and a worker start that overlap share ONE
+// Steam page load + backend call instead of each making their own.
+export function fetchSteamToken(env?: ZipitEnv, opts: { force?: boolean } = {}): Promise<SyncResult> {
+  if (!inFlight) inFlight = syncSteamToken(env, opts).finally(() => (inFlight = null));
+  return inFlight;
+}
+
+async function syncSteamToken(env?: ZipitEnv, opts: { force?: boolean } = {}): Promise<SyncResult> {
   try {
     env = env ?? (await getActiveEnv());
     if (!opts.force) {

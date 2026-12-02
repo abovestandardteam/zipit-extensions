@@ -7,6 +7,7 @@ import {
   updateExtensionStatus,
 } from "./lib/alarms/steam_token";
 import { pushInventory } from "./lib/services/inventory_push";
+import { isTrackingEnabled } from "./lib/services/tracking";
 import { isTrustedOrigin } from "./lib/utils/origin";
 import { StorageKey } from "./lib/storage/keys";
 import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
@@ -102,8 +103,15 @@ chrome.runtime.onMessageExternal.addListener(
         chrome.storage.local.set({ [StorageKey.ZIPIT_AUTH_TOKEN]: message.extensionToken });
       }
       // Forced: the user just logged in (possibly as a different Steam account), so never skip the sync.
-      fetchSteamToken(callerEnv ?? undefined, { force: true }).then((result) =>
-        sendResponse({ success: result.ok, tokenUpdated: result.ok, error: result.error, message: "Hello from Chrome Extension!" })
+      // trackingEnabled lets the site (seller confirm) ask the user to enable Steam Tracking first.
+      fetchSteamToken(callerEnv ?? undefined, { force: true }).then(async (result) =>
+        sendResponse({
+          success: result.ok,
+          tokenUpdated: result.ok,
+          trackingEnabled: await isTrackingEnabled(),
+          error: result.error,
+          message: "Hello from Chrome Extension!",
+        })
       );
       return true;
     }
