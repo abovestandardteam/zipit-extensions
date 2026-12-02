@@ -8,7 +8,7 @@ export function createBanner(enabled: boolean): HTMLElement {
   const root = document.createElement("div");
   root.id = BANNER_ID;
   root.style.cssText =
-    "display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;margin-bottom:16px;" +
+    "display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px;margin-bottom:16px;box-sizing:border-box;width:100%;max-width:100%;" +
     "background:#1b1b1b;border-radius:4px;color:#fff;font-family:'Motiva Sans',Arial,sans-serif;";
 
   const text = document.createElement("div");
@@ -20,7 +20,7 @@ export function createBanner(enabled: boolean): HTMLElement {
 
   const btn = document.createElement("button");
   btn.style.cssText =
-    "background:linear-gradient(#a4d007,#536904);color:#fff;border:0;border-radius:2px;padding:4px 14px;cursor:pointer;font-size:12px;";
+    "flex:none;background:linear-gradient(#a4d007,#536904);color:#fff;border:0;border-radius:2px;padding:4px 14px;cursor:pointer;font-size:12px;";
 
   const render = (isEnabled: boolean, msg?: string) => {
     title.textContent = isEnabled ? "Steam Tracking on Zipit is enabled" : "Setup Steam Tracking on Zipit";
