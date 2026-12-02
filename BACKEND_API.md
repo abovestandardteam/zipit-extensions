@@ -52,8 +52,7 @@ messaged the extension: **live**. The extension does not send to both at once.
 |---|---|---|
 | A | Zipit site sends `{ ping: true }` to the extension | Syncs the Steam token, then replies to the site. Also sets the active environment from the site's origin. |
 | B | Extension start / browser start | Syncs the Steam token (call 5.1). |
-| C | Every **120 minutes** (alarm `fetchSteamTokenAlarm`) | Syncs the token only. |
-| C2 | Every **2 minutes** (alarm `zipitInventoryAlarm`, only after opt-in) | Reads the inventory from Steam and POSTs it to 5.3 **only if it changed** since the last upload (or every 6 h regardless). |
+| C | Every **120 minutes** (alarm `fetchSteamTokenAlarm`) | Syncs the token. If the user opted in (clicked Enable) also pushes the inventory (5.3). |
 | D | User clicks **Enable** on steamcommunity.com/.../tradeoffers | Syncs token, saves opt-in, starts the trade ping alarm, pushes inventory. Shows an error on the page if any step fails. |
 | E | Every **1 minute** (alarm `zipitTradePingAlarm`, only after opt-in) | Trade ping (section 6). |
 | F | Service worker wake-up, if last trade ping > **3 minutes** ago (only after opt-in) | Trade ping. Covers users who open the device briefly. |
@@ -78,7 +77,7 @@ Response must be `{ "status": "success" }` - **the extension treats any other va
 `1` after a successful token sync, `0` when the extension is suspended. Response is logged only.
 
 ### 5.3 `POST /extension/inventory` (proposed, cookie)
-Full CS2 inventory snapshot. Sent on D (Enable), on the site command `{ command: "pushInventory" }` (max once per minute), and once after a tracked trade offer reaches state Accepted. Also polled every 2 min (C2), uploaded only on change.
+Full CS2 inventory snapshot. Sent on D and then every 2 hours (C).
 ```json
 {
   "steamid": "7656...",

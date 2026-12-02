@@ -11,7 +11,6 @@ import { isTrackingEnabled } from "./lib/services/tracking";
 import { isTrustedOrigin } from "./lib/utils/origin";
 import { StorageKey } from "./lib/storage/keys";
 import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
-import { INVENTORY_ALARM, pollInventory, registerInventoryAlarmIfEnabled } from "./lib/alarms/inventory_poll";
 import { registerInternalMessages } from "./lib/bridge/internal_messages";
 import { cancelTradeOffer } from "./lib/bridge/handlers/cancel_trade_offer";
 
@@ -24,7 +23,6 @@ fetchSteamToken();
 
 // Trade tracking (only after the user clicked Enable on the tradeoffers banner).
 registerTradeAlarmIfEnabled();
-registerInventoryAlarmIfEnabled();
 pingTradeStatusIfStale();
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -45,18 +43,16 @@ chrome.runtime.onSuspend.addListener(async () => {
   }
 });
 
-// Alarms: token re-sync every 2h; inventory poll every 2 min (tracking on); trade ping every 1 min (see alarms/*).
-// The inventory is also pushed on Enable, on the site's "pushInventory" command, and after an accepted offer.
+// Alarm: re-sync the token, and the inventory too if the user opted in via the banner.
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TRADE_PING_ALARM) pingTradeStatus();
-  if (alarm.name === INVENTORY_ALARM) pollInventory();
-  if (alarm.name === STEAM_TOKEN_ALARM) fetchSteamToken(undefined, { force: true });
+  if (alarm.name === STEAM_TOKEN_ALARM) {
+    fetchSteamToken(undefined, { force: true }).then(async (r) => {
+      const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
+      if (r.ok && stored[StorageKey.TRACKING_ENABLED]) pushInventory();
+    });
+  }
 });
-
-// The site's Refresh button may be spammed: one push at a time, and not more often than this.
-const SITE_PUSH_MIN_GAP_MS = 60 * 1000;
-let sitePushInFlight: Promise<unknown> | null = null;
-let lastSitePushAt = 0;
 
 // Messages from our own content scripts and popup (banner, auto-fill, listing, profile badge).
 registerInternalMessages();
@@ -68,23 +64,6 @@ chrome.runtime.onMessageExternal.addListener(
     sendResponse: (response: any) => void
   ) => {
     console.log("Received message:", message);
-
-    if (message.command === "pushInventory") {
-      if (!isTrustedOrigin(sender.origin)) {
-        sendResponse({ success: false, error: "Untrusted origin" });
-        return false;
-      }
-      if (sitePushInFlight || Date.now() - lastSitePushAt < SITE_PUSH_MIN_GAP_MS) {
-        sendResponse({ success: true, skipped: true });
-        return false;
-      }
-      lastSitePushAt = Date.now();
-      const callerEnv = envFromOrigin(sender.origin);
-      sitePushInFlight = pushInventory(callerEnv ?? undefined)
-        .then((r) => sendResponse({ success: r.ok, error: r.error, fetched: r.fetched }))
-        .finally(() => (sitePushInFlight = null));
-      return true;
-    }
 
     if (message.command === "fetchAllInventory") {
       if (!isTrustedOrigin(sender.origin)) {
