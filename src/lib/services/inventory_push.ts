@@ -1,5 +1,5 @@
 import { ZipitEnv, apiUrl, getActiveEnv } from "../../environment";
-import { fetchAllSteamInventory, getSteamAuth } from "./steam";
+import { getInventory } from "./inventory_cache";
 import { StorageKey } from "../storage/keys";
 
 // Pushes the user's full CS2 inventory (contexts 2 + 16) to the Zipit backend.
@@ -9,27 +9,33 @@ import { StorageKey } from "../storage/keys";
 // The Steam token is NOT part of this payload.
 const INVENTORY_PUSH_PATH = "/extension/inventory";
 
-export async function pushInventory(env?: ZipitEnv): Promise<{ ok: boolean; error?: string; fetched?: number }> {
+export async function pushInventory(
+  env?: ZipitEnv,
+  expectedSteamID?: string,
+  opts: { force?: boolean } = {}
+): Promise<{ ok: boolean; error?: string; fetched?: number; fromCache?: boolean; fetchedAt?: number }> {
   try {
     env = env ?? (await getActiveEnv());
-    const { [StorageKey.STEAM_TOKEN]: steamToken } = await chrome.storage.local.get(StorageKey.STEAM_TOKEN);
     const { [StorageKey.ZIPIT_AUTH_TOKEN]: authToken } = await chrome.storage.local.get(StorageKey.ZIPIT_AUTH_TOKEN);
     if (!authToken) throw new Error("No Zipit auth token - the site hasn't pinged the extension yet.");
-    const inventory = await fetchAllSteamInventory(steamToken?.steamID);
-    const steamID = steamToken?.steamID ?? (await getSteamAuth()).steamID;
+    // Compare against the Zipit user's SteamID when the caller has it; the payload is labelled with the
+    // account the data was actually read from (never a possibly stale stored ID).
+    // Uses the cached inventory when fresh (no Steam call); force=true refreshes it from Steam first.
+    const { data: inventory, fromCache, fetchedAt } = await getInventory({ force: opts.force, expectedSteamID });
+    const steamID = inventory.steamid;
 
     const res = await fetch(`${apiUrl(env)}${INVENTORY_PUSH_PATH}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({ steamid: steamID, ...inventory }),
+      body: JSON.stringify({ ...inventory, steamid: steamID }),
     });
     const body = await res.json().catch(() => null);
     if (!res.ok) throw new Error(`Inventory push failed (HTTP ${res.status})`);
 
-    const result = { ok: true, fetched: inventory.fetched_count };
+    const result = { ok: true, fetched: inventory.fetched_count, fromCache, fetchedAt };
     await chrome.storage.local.set({
       [StorageKey.INVENTORY_PUSH_DEBUG]: {
-        at: new Date().toISOString(), ok: true, env, complete: inventory.complete,
+        at: new Date().toISOString(), ok: true, env, fromCache, inventoryAt: new Date(fetchedAt).toISOString(), complete: inventory.complete,
         fetched: inventory.fetched_count, missing: inventory.missing_count, response: body?.status ?? null,
       },
     });

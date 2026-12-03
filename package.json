@@ -13,7 +13,9 @@
     "build:chrome:live": "cross-env BROWSER=chrome ZIPIT_ENV=live webpack --mode production",
     "build:firefox:staging": "cross-env BROWSER=firefox ZIPIT_ENV=staging webpack",
     "build:firefox:live": "cross-env BROWSER=firefox ZIPIT_ENV=live webpack --mode production",
-    "zip": "zip -r extension.zip dist/*"
+    "zip:chrome": "cd dist/chrome && zip -r ../../zipit-chrome.zip . -x '*.DS_Store'",
+    "zip:chrome-staging": "cd dist/chrome-staging && zip -r ../../zipit-chrome-staging.zip . -x '*.DS_Store'",
+    "zip:firefox": "cd dist/firefox && zip -r ../../zipit-firefox.zip . -x '*.DS_Store'"
   },
   "keywords": [],
   "author": "",

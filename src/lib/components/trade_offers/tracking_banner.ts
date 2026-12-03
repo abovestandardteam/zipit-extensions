@@ -22,6 +22,20 @@ export function createBanner(enabled: boolean): HTMLElement {
   btn.style.cssText =
     "flex:none;background:linear-gradient(#a4d007,#536904);color:#fff;border:0;border-radius:2px;padding:4px 14px;cursor:pointer;font-size:12px;";
 
+  // Spinner shown inside the button while the background worker syncs (the old text-only "Working..." looked frozen).
+  if (!document.getElementById("zipit-spin-style")) {
+    const st = document.createElement("style");
+    st.id = "zipit-spin-style";
+    st.textContent = "@keyframes zipit-spin{to{transform:rotate(360deg)}}";
+    document.head.appendChild(st);
+  }
+  const spinner = () => {
+    const el = document.createElement("span");
+    el.style.cssText =
+      "display:inline-block;width:10px;height:10px;margin-right:6px;vertical-align:-1px;border:2px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:zipit-spin .7s linear infinite;";
+    return el;
+  };
+
   const render = (isEnabled: boolean, msg?: string) => {
     title.textContent = isEnabled ? "Steam Tracking on Zipit is enabled" : "Setup Steam Tracking on Zipit";
     sub.textContent =
@@ -32,9 +46,13 @@ export function createBanner(enabled: boolean): HTMLElement {
 
   btn.addEventListener("click", () => {
     btn.disabled = true;
-    btn.textContent = "Working...";
+    btn.style.opacity = "0.7";
+    btn.style.cursor = "default";
+    btn.replaceChildren(spinner(), "Working...");
     chrome.runtime.sendMessage({ type: "ZIPIT_ENABLE_TRACKING" }, (res) => {
       btn.disabled = false;
+      btn.style.opacity = "1";
+      btn.style.cursor = "pointer";
       if (chrome.runtime.lastError || !res?.ok) {
         render(false, `Failed: ${res?.error ?? chrome.runtime.lastError?.message ?? "unknown error"}`);
         return;

@@ -7,6 +7,7 @@ export enum StorageKey {
   STEAM_TOKEN_LAST_OK = "steamTokenLastOk", // { at, env } last successful token sync (throttle)
   STEAM_TOKEN_SYNC_DEBUG = "steamTokenSyncDebug",
   INVENTORY_PUSH_DEBUG = "inventoryPushDebug",
+  INVENTORY_CACHE = "inventoryCache", // { steamID, fetchedAt, data } last complete Steam inventory (refreshed every 2h)
   ZIPIT_ENV = "zipitEnv", // "live" | "staging"
   LAST_TRADE_PING = "zipitLastTradePing",
   TRADE_PING_DEBUG = "zipitTradePingDebug",

@@ -1,5 +1,5 @@
-import { envFromOrigin, setActiveEnv } from "./environment";
-import { getSteamAuth, assertExpectedAccount, fetchAllSteamInventory, fetchSteamInventory } from "./lib/services/steam";
+import { envFromOrigin, setActiveEnv, ZipitEnv } from "./environment";
+import { getSteamAuth, checkSteamSession, assertExpectedAccount, fetchAllSteamInventory, fetchSteamInventory } from "./lib/services/steam";
 import {
   STEAM_TOKEN_ALARM,
   STEAM_TOKEN_ALARM_PERIOD_MINUTES,
@@ -7,16 +7,20 @@ import {
   updateExtensionStatus,
 } from "./lib/alarms/steam_token";
 import { pushInventory } from "./lib/services/inventory_push";
-import { isTrackingEnabled } from "./lib/services/tracking";
+import { getInventory } from "./lib/services/inventory_cache";
+import { disableTracking, enableTracking, isTrackingEnabled } from "./lib/services/tracking";
 import { isTrustedOrigin } from "./lib/utils/origin";
 import { StorageKey } from "./lib/storage/keys";
 import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
 import { registerInternalMessages } from "./lib/bridge/internal_messages";
 import { cancelTradeOffer } from "./lib/bridge/handlers/cancel_trade_offer";
 
-// Re-creating an existing alarm just resets its schedule, so this is safe to call on every
-// service worker start - not only on install/update - in case the alarm was ever missed.
-chrome.alarms.create(STEAM_TOKEN_ALARM, { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
+// Create the 2h alarm only if it is missing (e.g. never created, or cleared). Re-creating an existing
+// alarm RESETS its schedule, and with the 1-minute trade ping waking the worker constantly, the 2h
+// alarm would be pushed back every minute and never fire.
+chrome.alarms.get(STEAM_TOKEN_ALARM).then((existing) => {
+  if (!existing) chrome.alarms.create(STEAM_TOKEN_ALARM, { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
+});
 
 // Run the function when the extension starts
 fetchSteamToken();
@@ -27,7 +31,9 @@ pingTradeStatusIfStale();
 
 chrome.runtime.onInstalled.addListener(async () => {
   chrome.storage.local.set({ [StorageKey.EXTENSION_INSTALLED]: true });
-  chrome.alarms.create(STEAM_TOKEN_ALARM, { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
+  if (!(await chrome.alarms.get(STEAM_TOKEN_ALARM))) {
+    chrome.alarms.create(STEAM_TOKEN_ALARM, { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
+  }
 });
 
 // When the extension is suspended
@@ -43,13 +49,32 @@ chrome.runtime.onSuspend.addListener(async () => {
   }
 });
 
+// Single-flight: a double page load / React strict-mode double effect shares ONE Steam fetch + backend push.
+let syncInFlight: ReturnType<typeof runInventorySync> | null = null;
+async function runInventorySync(steamID?: string, env?: ZipitEnv, force?: boolean) {
+  const session = await checkSteamSession(steamID);
+  if (!session.ok) return { ok: false as const, error: session.error, code: session.code, fetched: undefined, steamID: undefined, fromCache: undefined, fetchedAt: undefined };
+  const r = await pushInventory(env, session.steamID, { force });
+  return { ...r, code: undefined as string | undefined, steamID: session.steamID };
+}
+function syncInventoryOnce(steamID?: string, env?: ZipitEnv, force?: boolean) {
+  if (!syncInFlight) syncInFlight = runInventorySync(steamID, env, force).finally(() => (syncInFlight = null));
+  return syncInFlight;
+}
+
 // Alarm: re-sync the token, and the inventory too if the user opted in via the banner.
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TRADE_PING_ALARM) pingTradeStatus();
   if (alarm.name === STEAM_TOKEN_ALARM) {
     fetchSteamToken(undefined, { force: true }).then(async (r) => {
+      if (!r.ok) return; // not logged in to Steam: nothing to refresh
+      // Every 2h refresh the cached inventory from Steam (no opt-in needed - it stays on this device)...
       const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
-      if (r.ok && stored[StorageKey.TRACKING_ENABLED]) pushInventory();
+      if (stored[StorageKey.TRACKING_ENABLED]) {
+        pushInventory(undefined, undefined, { force: true }); // ...and send it to Zipit only if the user opted in
+      } else {
+        getInventory({ force: true }).catch((e) => console.warn("Inventory cache refresh failed:", e));
+      }
     });
   }
 });
@@ -59,11 +84,38 @@ registerInternalMessages();
 
 chrome.runtime.onMessageExternal.addListener(
   (
-    message: { ping?: boolean; extensionToken?: string; command?:string; type?: string; offerID?: string; tradeID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
+    message: { force?: boolean; ping?: boolean; extensionToken?: string; command?:string; type?: string; offerID?: string; tradeID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
     sender: chrome.runtime.MessageSender,
     sendResponse: (response: any) => void
   ) => {
     console.log("Received message:", message);
+
+    // Lets our own site turn Steam Tracking on/off (same as the Steam banner / popup toggle).
+    if (message.command === "enableTracking" || message.command === "disableTracking") {
+      if (!isTrustedOrigin(sender.origin)) {
+        sendResponse({ success: false, error: "Untrusted origin" });
+        return false;
+      }
+      const run: Promise<{ ok: boolean; error?: string; code?: string; steamID?: string }> =
+        message.command === "enableTracking" ? enableTracking(message.steamID) : disableTracking().then(() => ({ ok: true }));
+      run
+        .then((r) => sendResponse({ success: r.ok, error: r.error, code: r.code, steamID: r.steamID }))
+        .catch((err) => sendResponse({ success: false, error: String(err?.message || err) }));
+      return true;
+    }
+
+    // Inventory page asks for a sync. Not gated by the Steam Tracking opt-in: the user is on Zipit asking for it.
+    // The page must have pinged first (that hands over the Zipit auth token and picks the live/staging API).
+    if (message.command === "syncInventory") {
+      if (!isTrustedOrigin(sender.origin)) {
+        sendResponse({ success: false, error: "Untrusted origin" });
+        return false;
+      }
+      syncInventoryOnce(message.steamID, envFromOrigin(sender.origin) ?? undefined, !!message.force)
+        .then((r) => sendResponse({ success: r.ok, error: r.error, code: r.code, fetched: r.fetched, steamID: r.steamID, fromCache: r.fromCache, fetchedAt: r.fetchedAt }))
+        .catch((err) => sendResponse({ success: false, error: String(err?.message || err) }));
+      return true;
+    }
 
     if (message.command === "fetchAllInventory") {
       if (!isTrustedOrigin(sender.origin)) {

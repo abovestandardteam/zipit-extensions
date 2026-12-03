@@ -29,6 +29,14 @@ async function getSteamCookie(name: string) {
   }
 }
 
+// Reads the logged-in SteamID straight from the cookie (no network). null = not logged in.
+export async function readSteamIDFromCookie(): Promise<string | null> {
+  const c = await getSteamCookie("steamLoginSecure");
+  if (!c?.value) return null;
+  const id = decodeURIComponent(c.value).split("||")[0];
+  return /^\d{17}$/.test(id) ? id : null;
+}
+
 // Short in-memory cache for frequent callers (trade ping): avoids reloading steamcommunity.com every time.
 const AUTH_CACHE_MS = 5 * 60 * 1000;
 let authCache: { auth: SteamAuth; at: number } | null = null;
@@ -75,6 +83,27 @@ export async function getSteamAuth(opts: { useCache?: boolean } = {}): Promise<S
 export function assertExpectedAccount(auth: SteamAuth, expectedSteamID?: string) {
   if (expectedSteamID && expectedSteamID !== auth.steamID) {
     throw new Error("User is not logged into the expected Steam account");
+  }
+}
+
+export type SteamSessionResult =
+  | { ok: true; steamID: string }
+  | { ok: false; code: "NOT_LOGGED_IN" | "SESSION_EXPIRED" | "ACCOUNT_MISMATCH" | "STEAM_ERROR"; error: string };
+
+// Checks the live Steam login and (optionally) that it is the Zipit user's account. Never throws.
+export async function checkSteamSession(expectedSteamID?: string): Promise<SteamSessionResult> {
+  try {
+    const auth = await getSteamAuth();
+    assertExpectedAccount(auth, expectedSteamID);
+    return { ok: true, steamID: auth.steamID };
+  } catch (e) {
+    const error = String((e as Error)?.message || e);
+    if (/expected Steam account/.test(error)) {
+      return { ok: false, code: "ACCOUNT_MISMATCH", error: "You are logged in to a different Steam account than your Zipit account. Switch accounts on steamcommunity.com and try again." };
+    }
+    if (/not found|not logged in/i.test(error)) return { ok: false, code: "NOT_LOGGED_IN", error: "You are not logged in to Steam. Log in on steamcommunity.com and try again." };
+    if (/expired/i.test(error)) return { ok: false, code: "SESSION_EXPIRED", error: "Your Steam session expired. Log in to Steam again." };
+    return { ok: false, code: "STEAM_ERROR", error };
   }
 }
 
@@ -161,6 +190,8 @@ export async function fetchAllSteamInventory(expectedSteamID?: string) {
   const missing = contexts.reduce((n, c) => n + Math.max(0, c.total - c.fetched), 0);
   const errors = contexts.filter((c) => c.error);
   return {
+    // The account the data was really read from (live Steam session), so callers never label it with a stale ID.
+    steamid: auth.steamID,
     complete: missing === 0 && errors.length === 0,
     total_inventory_count: total,
     fetched_count: assets.size,

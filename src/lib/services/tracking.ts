@@ -2,6 +2,7 @@ import { fetchSteamToken } from "../alarms/steam_token";
 import { TRADE_PING_ALARM, registerTradeAlarmIfEnabled } from "../alarms/trade_ping";
 import { StorageKey } from "../storage/keys";
 import { pushInventory } from "./inventory_push";
+import { checkSteamSession } from "./steam";
 
 export async function isTrackingEnabled(): Promise<boolean> {
   const s = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
@@ -9,13 +10,16 @@ export async function isTrackingEnabled(): Promise<boolean> {
 }
 
 // Opt-in (banner Enable button or popup toggle): sync token, remember the choice, start trade pings, push inventory.
-export async function enableTracking(): Promise<{ ok: boolean; error?: string }> {
+export async function enableTracking(expectedSteamID?: string): Promise<{ ok: boolean; error?: string; code?: string; steamID?: string }> {
+  // Wrong account must stop here, before any token reaches the backend or the opt-in is saved.
+  const session = await checkSteamSession(expectedSteamID);
+  if (!session.ok) return { ok: false, error: session.error, code: session.code };
   const token = await fetchSteamToken(undefined, { force: true });
   if (!token.ok) return token;
   await chrome.storage.local.set({ [StorageKey.TRACKING_ENABLED]: true });
   await registerTradeAlarmIfEnabled();
-  const inv = await pushInventory();
-  return inv.ok ? { ok: true } : { ok: false, error: `Inventory sync failed: ${inv.error}` };
+  const inv = await pushInventory(undefined, session.steamID);
+  return inv.ok ? { ok: true, steamID: session.steamID } : { ok: false, error: `Inventory sync failed: ${inv.error}` };
 }
 
 export async function disableTracking() {
