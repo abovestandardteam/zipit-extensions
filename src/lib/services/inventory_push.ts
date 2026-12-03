@@ -1,6 +1,7 @@
 import { ZipitEnv, apiUrl, getActiveEnv } from "../../environment";
 import { getInventory } from "./inventory_cache";
 import { StorageKey } from "../storage/keys";
+import { ext } from "../ext";
 
 // Pushes the user's full CS2 inventory (contexts 2 + 16) to the Zipit backend.
 // Endpoint contract (backend to implement): POST {api}/extension/inventory, JSON body =
@@ -16,7 +17,7 @@ export async function pushInventory(
 ): Promise<{ ok: boolean; error?: string; fetched?: number; fromCache?: boolean; fetchedAt?: number }> {
   try {
     env = env ?? (await getActiveEnv());
-    const { [StorageKey.ZIPIT_AUTH_TOKEN]: authToken } = await chrome.storage.local.get(StorageKey.ZIPIT_AUTH_TOKEN);
+    const { [StorageKey.ZIPIT_AUTH_TOKEN]: authToken } = await ext.storage.local.get(StorageKey.ZIPIT_AUTH_TOKEN);
     if (!authToken) throw new Error("No Zipit auth token - the site hasn't pinged the extension yet.");
     // Compare against the Zipit user's SteamID when the caller has it; the payload is labelled with the
     // account the data was actually read from (never a possibly stale stored ID).
@@ -33,7 +34,7 @@ export async function pushInventory(
     if (!res.ok) throw new Error(`Inventory push failed (HTTP ${res.status})`);
 
     const result = { ok: true, fetched: inventory.fetched_count, fromCache, fetchedAt };
-    await chrome.storage.local.set({
+    await ext.storage.local.set({
       [StorageKey.INVENTORY_PUSH_DEBUG]: {
         at: new Date().toISOString(), ok: true, env, fromCache, inventoryAt: new Date(fetchedAt).toISOString(), complete: inventory.complete,
         fetched: inventory.fetched_count, missing: inventory.missing_count, response: body?.status ?? null,
@@ -43,7 +44,7 @@ export async function pushInventory(
   } catch (error) {
     const msg = String((error as Error)?.message || error);
     console.error("Error pushing inventory:", error);
-    await chrome.storage.local.set({ [StorageKey.INVENTORY_PUSH_DEBUG]: { at: new Date().toISOString(), ok: false, error: msg } });
+    await ext.storage.local.set({ [StorageKey.INVENTORY_PUSH_DEBUG]: { at: new Date().toISOString(), ok: false, error: msg } });
     return { ok: false, error: msg };
   }
 }

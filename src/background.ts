@@ -14,13 +14,22 @@ import { StorageKey } from "./lib/storage/keys";
 import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
 import { registerInternalMessages } from "./lib/bridge/internal_messages";
 import { cancelTradeOffer } from "./lib/bridge/handlers/cancel_trade_offer";
+import { ext } from "./lib/ext";
+
+// Callback form on purpose: Firefox's chrome.alarms.get() returns undefined (not a Promise) without a callback.
+function alarmExists(name: string): Promise<boolean> {
+  return new Promise((resolve) => chrome.alarms.get(name, (alarm) => resolve(!!alarm)));
+}
+async function ensureTokenAlarm() {
+  if (!(await alarmExists(STEAM_TOKEN_ALARM))) {
+    chrome.alarms.create(STEAM_TOKEN_ALARM, { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
+  }
+}
 
 // Create the 2h alarm only if it is missing (e.g. never created, or cleared). Re-creating an existing
 // alarm RESETS its schedule, and with the 1-minute trade ping waking the worker constantly, the 2h
 // alarm would be pushed back every minute and never fire.
-chrome.alarms.get(STEAM_TOKEN_ALARM).then((existing) => {
-  if (!existing) chrome.alarms.create(STEAM_TOKEN_ALARM, { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
-});
+ensureTokenAlarm();
 
 // Run the function when the extension starts
 fetchSteamToken();
@@ -31,16 +40,14 @@ pingTradeStatusIfStale();
 
 chrome.runtime.onInstalled.addListener(async () => {
   chrome.storage.local.set({ [StorageKey.EXTENSION_INSTALLED]: true });
-  if (!(await chrome.alarms.get(STEAM_TOKEN_ALARM))) {
-    chrome.alarms.create(STEAM_TOKEN_ALARM, { periodInMinutes: STEAM_TOKEN_ALARM_PERIOD_MINUTES });
-  }
+  await ensureTokenAlarm();
 });
 
 // When the extension is suspended
 chrome.runtime.onSuspend.addListener(async () => {
   try {
     console.log("Extension suspended.");
-    const stored = await chrome.storage.local.get(StorageKey.STEAM_TOKEN);
+    const stored = await ext.storage.local.get(StorageKey.STEAM_TOKEN);
     if (stored[StorageKey.STEAM_TOKEN]) {
       await updateExtensionStatus(stored[StorageKey.STEAM_TOKEN].steamID, 0);
     }
@@ -69,7 +76,7 @@ chrome.alarms.onAlarm.addListener((alarm) => {
     fetchSteamToken(undefined, { force: true }).then(async (r) => {
       if (!r.ok) return; // not logged in to Steam: nothing to refresh
       // Every 2h refresh the cached inventory from Steam (no opt-in needed - it stays on this device)...
-      const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
+      const stored = await ext.storage.local.get(StorageKey.TRACKING_ENABLED);
       if (stored[StorageKey.TRACKING_ENABLED]) {
         pushInventory(undefined, undefined, { force: true }); // ...and send it to Zipit only if the user opted in
       } else {
@@ -82,12 +89,13 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 // Messages from our own content scripts and popup (banner, auto-fill, listing, profile badge).
 registerInternalMessages();
 
-chrome.runtime.onMessageExternal.addListener(
-  (
+type SiteMessageHandler = (
     message: { force?: boolean; ping?: boolean; extensionToken?: string; command?:string; type?: string; offerID?: string; tradeID?: string; partnerID?: string; steamID?: string; startAssetID?: string; count?: number },
     sender: chrome.runtime.MessageSender,
     sendResponse: (response: any) => void
-  ) => {
+  ) => boolean | void;
+
+const handleSiteMessage: SiteMessageHandler = (message, sender, sendResponse) => {
     console.log("Received message:", message);
 
     // Lets our own site turn Steam Tracking on/off (same as the Steam banner / popup toggle).
@@ -213,8 +221,28 @@ chrome.runtime.onMessageExternal.addListener(
     }
 
     return false;
+};
+
+// Chrome: the site talks to us directly (externally_connectable).
+chrome.runtime.onMessageExternal.addListener(handleSiteMessage);
+
+// Firefox has no externally_connectable: the page posts to our content script (content.ts), which relays
+// it here. The origin comes from the browser-reported tab URL, never from the message, so only the
+// trusted Zipit sites pass the same isTrustedOrigin checks as above.
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type !== "ZIPIT_SITE_MESSAGE" || sender.id !== chrome.runtime.id || !sender.url) return false;
+  let origin: string;
+  try {
+    origin = new URL(sender.url).origin;
+  } catch {
+    return false;
   }
-);
+  if (!isTrustedOrigin(origin)) {
+    sendResponse({ success: false, error: "Untrusted origin" }); // the Firefox content script also runs on other http pages
+    return false;
+  }
+  return handleSiteMessage(msg.payload ?? {}, { ...sender, origin } as chrome.runtime.MessageSender, sendResponse);
+});
 
 //buyer offer accept code 
 

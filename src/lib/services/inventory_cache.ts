@@ -1,5 +1,6 @@
 import { StorageKey } from "../storage/keys";
 import { fetchAllSteamInventory, readSteamIDFromCookie } from "./steam";
+import { ext } from "../ext";
 
 // The full Steam inventory is fetched from Steam at most once per window and kept in chrome.storage.local.
 // Page loads and pushes reuse it, so reloading the Zipit inventory page does NOT call Steam again.
@@ -25,7 +26,7 @@ async function load({ force, expectedSteamID }: { force?: boolean; expectedSteam
     throw new Error("User is not logged into the expected Steam account");
   }
   if (!force && liveID) {
-    const stored = (await chrome.storage.local.get(StorageKey.INVENTORY_CACHE))[StorageKey.INVENTORY_CACHE] as CachedInventory | undefined;
+    const stored = (await ext.storage.local.get(StorageKey.INVENTORY_CACHE))[StorageKey.INVENTORY_CACHE] as CachedInventory | undefined;
     if (stored && stored.steamID === liveID && stored.data?.complete && Date.now() - stored.fetchedAt < INVENTORY_CACHE_MAX_AGE_MS) {
       return { data: stored.data, fromCache: true, fetchedAt: stored.fetchedAt };
     }
@@ -35,7 +36,7 @@ async function load({ force, expectedSteamID }: { force?: boolean; expectedSteam
   // Only a complete inventory is cached, so a partial fetch is never served as "fresh".
   if (data.complete) {
     try {
-      await chrome.storage.local.set({ [StorageKey.INVENTORY_CACHE]: { steamID: data.steamid, fetchedAt, data } satisfies CachedInventory });
+      await ext.storage.local.set({ [StorageKey.INVENTORY_CACHE]: { steamID: data.steamid, fetchedAt, data } satisfies CachedInventory });
     } catch (e) {
       console.warn("Could not cache inventory (storage quota?):", e); // still return the data
     }

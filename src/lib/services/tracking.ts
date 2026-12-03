@@ -3,9 +3,10 @@ import { TRADE_PING_ALARM, registerTradeAlarmIfEnabled } from "../alarms/trade_p
 import { StorageKey } from "../storage/keys";
 import { pushInventory } from "./inventory_push";
 import { checkSteamSession } from "./steam";
+import { ext } from "../ext";
 
 export async function isTrackingEnabled(): Promise<boolean> {
-  const s = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
+  const s = await ext.storage.local.get(StorageKey.TRACKING_ENABLED);
   return !!s[StorageKey.TRACKING_ENABLED];
 }
 
@@ -16,13 +17,13 @@ export async function enableTracking(expectedSteamID?: string): Promise<{ ok: bo
   if (!session.ok) return { ok: false, error: session.error, code: session.code };
   const token = await fetchSteamToken(undefined, { force: true });
   if (!token.ok) return token;
-  await chrome.storage.local.set({ [StorageKey.TRACKING_ENABLED]: true });
+  await ext.storage.local.set({ [StorageKey.TRACKING_ENABLED]: true });
   await registerTradeAlarmIfEnabled();
   const inv = await pushInventory(undefined, session.steamID);
   return inv.ok ? { ok: true, steamID: session.steamID } : { ok: false, error: `Inventory sync failed: ${inv.error}` };
 }
 
 export async function disableTracking() {
-  await chrome.storage.local.set({ [StorageKey.TRACKING_ENABLED]: false });
-  await chrome.alarms.clear(TRADE_PING_ALARM);
+  await ext.storage.local.set({ [StorageKey.TRACKING_ENABLED]: false });
+  await ext.alarms.clear(TRADE_PING_ALARM);
 }

@@ -1,4 +1,5 @@
 import { StorageKey } from "../storage/keys";
+import { ext } from "../ext";
 
 // Shared "don't hammer Steam" guard. When Steam answers 429/403 every Steam caller (token sync,
 // inventory, trade ping) stops until a cooldown passes. Each repeated failure doubles the wait.
@@ -10,7 +11,7 @@ type Block = { until: number; strikes: number };
 
 async function readBlock(): Promise<Block | null> {
   try {
-    const s = await chrome.storage.local.get(StorageKey.STEAM_BLOCKED_UNTIL);
+    const s = await ext.storage.local.get(StorageKey.STEAM_BLOCKED_UNTIL);
     return (s?.[StorageKey.STEAM_BLOCKED_UNTIL] as Block | undefined) ?? null;
   } catch {
     return null; // storage unavailable (e.g. unit tests): behave as "not blocked"
@@ -28,11 +29,11 @@ export async function assertSteamNotBlocked(): Promise<void> {
 export async function recordSteamResponse(resp: Response): Promise<void> {
   try {
     if (resp.ok) {
-      if (await readBlock()) await chrome.storage.local.remove(StorageKey.STEAM_BLOCKED_UNTIL as string);
+      if (await readBlock()) await ext.storage.local.remove(StorageKey.STEAM_BLOCKED_UNTIL as string);
       return;
     }
     if (resp.status === 403) {
-      await chrome.storage.local.set({ [StorageKey.STEAM_BLOCKED_UNTIL]: { until: Date.now() + FORBIDDEN_WAIT_MS, strikes: 0 } });
+      await ext.storage.local.set({ [StorageKey.STEAM_BLOCKED_UNTIL]: { until: Date.now() + FORBIDDEN_WAIT_MS, strikes: 0 } });
       return;
     }
     if (resp.status !== 429) return;
@@ -40,7 +41,7 @@ export async function recordSteamResponse(resp: Response): Promise<void> {
     const strikes = (prev?.strikes ?? 0) + 1;
     const retryAfter = Number(resp.headers?.get?.("retry-after")) * 1000;
     const wait = Math.min(Math.max(retryAfter || 0, BASE_WAIT_MS * 2 ** (strikes - 1)), MAX_WAIT_MS);
-    await chrome.storage.local.set({ [StorageKey.STEAM_BLOCKED_UNTIL]: { until: Date.now() + wait, strikes } });
+    await ext.storage.local.set({ [StorageKey.STEAM_BLOCKED_UNTIL]: { until: Date.now() + wait, strikes } });
   } catch {
     /* never let bookkeeping break a request */
   }

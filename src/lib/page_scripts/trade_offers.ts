@@ -1,6 +1,7 @@
 // Content script for steamcommunity.com/*/tradeoffers: injects the tracking banner.
 import { BANNER_ID, createBanner } from "../components/trade_offers/tracking_banner";
 import { StorageKey } from "../storage/keys";
+import { ext } from "../ext";
 
 async function inject() {
   if (document.getElementById(BANNER_ID)) return;
@@ -8,7 +9,7 @@ async function inject() {
   const column = document.querySelector(".profile_leftcol");
   const anchor = column ?? document.querySelector(".tradeoffer, #tradeoffer_items_container, .maincontent");
   if (!anchor) return;
-  const stored = await chrome.storage.local.get(StorageKey.TRACKING_ENABLED);
+  const stored = await ext.storage.local.get(StorageKey.TRACKING_ENABLED);
   const banner = createBanner(!!stored[StorageKey.TRACKING_ENABLED]);
   if (column) column.prepend(banner);
   else anchor.parentElement?.insertBefore(banner, anchor);

@@ -1,5 +1,6 @@
 import { AppId, ContextId } from "../types/steam_constants";
 import { assertSteamNotBlocked, recordSteamResponse, steamHttpError } from "./steam_guard";
+import { ext } from "../ext";
 
 export type SteamAuth = { steamID: string; token: string; sessionID: string; source: string };
 
@@ -17,13 +18,13 @@ export function decodeJWTPayload(token: string): { sub?: unknown; exp?: unknown 
 async function getSteamCookie(name: string) {
   const details: any = { url: "https://steamcommunity.com", name };
   try {
-    const c = await chrome.cookies.get(details);
+    const c = await ext.cookies.get(details);
     if (c) return c;
   } catch {
     /* fall through to the Firefox variant */
   }
   try {
-    return await chrome.cookies.get({ ...details, firstPartyDomain: "steamcommunity.com" });
+    return await ext.cookies.get({ ...details, firstPartyDomain: "steamcommunity.com" });
   } catch {
     return null;
   }

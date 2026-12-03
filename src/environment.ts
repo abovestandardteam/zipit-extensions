@@ -1,4 +1,5 @@
 import { StorageKey } from "./lib/storage/keys";
+import { ext } from "./lib/ext";
 
 // One build serves both backends. The environment is chosen at runtime:
 //  - a request from the staging site (staging.zipit.gg / localhost) -> staging API
@@ -29,7 +30,7 @@ export function envFromOrigin(origin?: string): ZipitEnv | null {
 }
 
 export async function getActiveEnv(): Promise<ZipitEnv> {
-  const stored = await chrome.storage.local.get(StorageKey.ZIPIT_ENV);
+  const stored = await ext.storage.local.get(StorageKey.ZIPIT_ENV);
   return stored[StorageKey.ZIPIT_ENV] === "staging" ? "staging" : "live";
 }
 

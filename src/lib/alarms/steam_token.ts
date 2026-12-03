@@ -1,6 +1,7 @@
 import { ZipitEnv, apiUrl, getActiveEnv } from "../../environment";
 import { getSteamAuth } from "../services/steam";
 import { StorageKey } from "../storage/keys";
+import { ext } from "../ext";
 
 export const STEAM_TOKEN_ALARM = "fetchSteamTokenAlarm";
 export const STEAM_TOKEN_ALARM_PERIOD_MINUTES = 120; // every 2 hours
@@ -10,7 +11,7 @@ export const STEAM_TOKEN_ALARM_PERIOD_MINUTES = 120; // every 2 hours
 // catch the service worker console at the right moment:
 //   chrome.storage.local.get("steamTokenSyncDebug", console.log)
 async function recordSyncAttempt(result: { ok: boolean; error?: string }) {
-  await chrome.storage.local.set({
+  await ext.storage.local.set({
     [StorageKey.STEAM_TOKEN_SYNC_DEBUG]: {
       lastAttemptAt: new Date().toISOString(),
       ok: result.ok,
@@ -38,7 +39,7 @@ async function syncSteamToken(env?: ZipitEnv, opts: { force?: boolean } = {}): P
   try {
     env = env ?? (await getActiveEnv());
     if (!opts.force) {
-      const s = await chrome.storage.local.get([StorageKey.STEAM_TOKEN_LAST_OK, StorageKey.STEAM_TOKEN_SYNC_DEBUG]);
+      const s = await ext.storage.local.get([StorageKey.STEAM_TOKEN_LAST_OK, StorageKey.STEAM_TOKEN_SYNC_DEBUG]);
       const lastOk = s[StorageKey.STEAM_TOKEN_LAST_OK] as { at: number; env: string } | undefined;
       if (lastOk && lastOk.env === env && Date.now() - lastOk.at < MIN_SYNC_GAP_MS) return { ok: true };
       const dbg = s[StorageKey.STEAM_TOKEN_SYNC_DEBUG] as { lastAttemptAt: string; ok: boolean; error: string | null } | undefined;
@@ -83,7 +84,7 @@ async function syncSteamToken(env?: ZipitEnv, opts: { force?: boolean } = {}): P
     }, () => {
       console.log(`Steam token, ID, and sessionID saved.`);
     });
-    await chrome.storage.local.set({ [StorageKey.STEAM_TOKEN_LAST_OK]: { at: Date.now(), env } });
+    await ext.storage.local.set({ [StorageKey.STEAM_TOKEN_LAST_OK]: { at: Date.now(), env } });
     await recordSyncAttempt({ ok: true });
     return { ok: true };
   } catch (error) {
