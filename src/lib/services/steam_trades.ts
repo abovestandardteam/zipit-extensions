@@ -27,6 +27,7 @@ export async function getTradeHistory(auth: SteamAuth, maxTrades = 50): Promise<
     steam_trade_id: String(t.tradeid),
     steamid_other: String(t.steamid_other),
     time_init: t.time_init,
+    time_settlement: t.time_settlement ?? undefined,
     status: t.status,
     received_assets: (t.assets_received ?? []).filter(cs2).map(map),
     given_assets: (t.assets_given ?? []).filter(cs2).map(map),
