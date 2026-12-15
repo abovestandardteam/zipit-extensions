@@ -1,12 +1,11 @@
 import { ZipitEnv, apiUrl, getActiveEnv } from "../../environment";
 import { fetchAllSteamInventory, getSteamAuth } from "./steam";
-import { getTradeHistory } from "./steam_trades";
 import { StorageKey } from "../storage/keys";
 
 // Pushes the user's full CS2 inventory (contexts 2 + 16) to the Zipit backend.
 // Endpoint contract (backend to implement): POST {api}/extension/inventory, JSON body =
 //   { steamid, complete, total_inventory_count, fetched_count, missing_count, pages, contexts,
-//     assets, descriptions, asset_properties, trade_history }
+//     assets, descriptions, asset_properties }
 // The Steam token is NOT part of this payload.
 const INVENTORY_PUSH_PATH = "/extension/inventory";
 
@@ -39,26 +38,10 @@ export async function pushInventory(
     }
     const steamID = steamToken?.steamID ?? (await getSteamAuth()).steamID;
 
-    // So the backend can set a newly-protected item's trade_protected_until from
-    // when its trade actually settled on Steam, instead of guessing now()+7days -
-    // best-effort: a failure here must not block the inventory push itself.
-    let tradeHistory: { class_id: string; time_settlement: number; status: number }[] = [];
-    try {
-      const auth = await getSteamAuth({ useCache: true });
-      const history = await getTradeHistory(auth);
-      tradeHistory = history.flatMap((t) =>
-        t.time_settlement
-          ? t.received_assets.map((a) => ({ class_id: a.class_id, time_settlement: t.time_settlement as number, status: t.status }))
-          : []
-      );
-    } catch (error) {
-      console.error("Trade history fetch for inventory push failed (non-fatal):", error);
-    }
-
     const res = await fetch(`${apiUrl(env)}${INVENTORY_PUSH_PATH}`, {
       method: "POST",
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${authToken}` },
-      body: JSON.stringify({ steamid: steamID, ...inventory, trade_history: tradeHistory }),
+      body: JSON.stringify({ steamid: steamID, ...inventory }),
     });
     const body = await res.json().catch(() => null);
     if (!res.ok) throw new Error(`Inventory push failed (HTTP ${res.status})`);

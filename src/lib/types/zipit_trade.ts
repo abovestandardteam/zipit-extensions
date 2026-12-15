@@ -14,7 +14,6 @@ export interface TradeHistoryEntry {
   steam_trade_id: string;
   steamid_other: string;
   time_init: number;
-  time_settlement?: number; // when a status-3 (completed) trade actually settled - set only then
   status: number; // TradeStatus
   received_assets: { asset_id: string; new_asset_id?: string; class_id: string }[];
   given_assets: { asset_id: string; new_asset_id?: string; class_id: string }[];
