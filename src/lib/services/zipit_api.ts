@@ -2,6 +2,16 @@ import { ZipitEnv, apiUrl, getActiveEnv } from "../../environment";
 import { StorageKey } from "../storage/keys";
 import { ext } from "../ext";
 
+/** `code` is the backend's error code, or NOT_CONNECTED when there is no (valid) Zipit token. */
+export class ZipitApiError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    Object.setPrototypeOf(this, ZipitApiError.prototype); // needed for instanceof with target es5
+    this.code = code;
+  }
+}
+
 // Calls the Zipit backend (live or staging, see environment.ts).
 // Auth: a bearer token minted by the site (POST /extension/issue-token) and
 // handed to the extension on the {ping:true} handshake - NOT the site's own
@@ -11,7 +21,7 @@ import { ext } from "../ext";
 export async function zipitFetch<T = any>(path: string, init: RequestInit = {}, env?: ZipitEnv): Promise<T> {
   const base = apiUrl(env ?? (await getActiveEnv()));
   const { [StorageKey.ZIPIT_AUTH_TOKEN]: token } = await ext.storage.local.get(StorageKey.ZIPIT_AUTH_TOKEN);
-  if (!token) throw new Error("No Zipit auth token - the site hasn't pinged the extension yet.");
+  if (!token) throw new ZipitApiError("No Zipit auth token - the site hasn't pinged the extension yet.", "NOT_CONNECTED");
 
   const resp = await fetch(`${base}${path}`, {
     ...init,
@@ -21,7 +31,13 @@ export async function zipitFetch<T = any>(path: string, init: RequestInit = {}, 
       ...(init.headers ?? {}),
     },
   });
-  if (!resp.ok) throw new Error(`Zipit API ${path} failed (HTTP ${resp.status})`);
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => null);
+    throw new ZipitApiError(
+      body?.error || `Zipit API ${path} failed (HTTP ${resp.status})`,
+      resp.status === 401 ? "NOT_CONNECTED" : body?.code
+    );
+  }
   return (await resp.json()) as T;
 }
 

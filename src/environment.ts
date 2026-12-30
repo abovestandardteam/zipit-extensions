@@ -14,6 +14,7 @@ const ENVS: Record<ZipitEnv, { api: string; site: string; login: string }> = {
 };
 
 export const apiUrl = (env: ZipitEnv) => ENVS[env].api;
+export const siteUrl = (env: ZipitEnv) => ENVS[env].site;
 export const loginUrl = (env: ZipitEnv) => ENVS[env].login;
 
 export function envFromOrigin(origin?: string): ZipitEnv | null {

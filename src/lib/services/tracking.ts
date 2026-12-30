@@ -3,6 +3,7 @@ import { TRADE_PING_ALARM, registerTradeAlarmIfEnabled } from "../alarms/trade_p
 import { StorageKey } from "../storage/keys";
 import { pushInventory } from "./inventory_push";
 import { checkSteamSession } from "./steam";
+import { requestSteamPermission } from "./steam_permission";
 import { ext } from "../ext";
 
 export async function isTrackingEnabled(): Promise<boolean> {
@@ -21,6 +22,15 @@ export async function enableTracking(expectedSteamID?: string): Promise<{ ok: bo
   await registerTradeAlarmIfEnabled();
   const inv = await pushInventory(undefined, session.steamID);
   return inv.ok ? { ok: true, steamID: session.steamID } : { ok: false, error: `Inventory sync failed: ${inv.error}` };
+}
+
+/** Enable button: the browser's permission popup first (see requestSteamPermission), then the opt-in. */
+export function enableTrackingFromClick(): ReturnType<typeof enableTracking> {
+  return requestSteamPermission().then((granted) =>
+    granted
+      ? enableTracking()
+      : { ok: false, code: "PERMISSION_DENIED", error: "Click Connect again and choose Allow to finish." }
+  );
 }
 
 export async function disableTracking() {

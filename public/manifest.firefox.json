@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "ZIPIT Steam Market Trade Checker",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "Help with verifying trades for Counter-Strike (CS:GO & CS2) items on Zipit.gg",
   "permissions": [
     "cookies",
@@ -80,6 +80,7 @@
   },
   "web_accessible_resources": [
     "content.js",
-    "trade-offer-page.js"
+    "trade-offer-page.js",
+    "inventory-page.js"
   ]
 }

@@ -53,7 +53,7 @@ messaged the extension: **live**. The extension does not send to both at once.
 | A | Zipit site sends `{ ping: true }` to the extension | Syncs the Steam token, then replies to the site. Also sets the active environment from the site's origin. |
 | B | Extension start / browser start | Syncs the Steam token (call 5.1). |
 | C | Every **120 minutes** (alarm `fetchSteamTokenAlarm`) | Syncs the token. If the user opted in (clicked Enable) also pushes the inventory (5.3). |
-| D | User clicks **Enable** on steamcommunity.com/.../tradeoffers | Syncs token, saves opt-in, starts the trade ping alarm, pushes inventory. Shows an error on the page if any step fails. |
+| D | User clicks **Enable** on steamcommunity.com/.../tradeoffers | Asks once for the browser permission `*.steampowered.com` (Chrome), syncs token, saves opt-in, starts the trade ping alarm, pushes inventory. Shows an error on the page if any step fails. |
 | E | Every **1 minute** (alarm `zipitTradePingAlarm`, only after opt-in) | Trade ping (section 6). |
 | F | Service worker wake-up, if last trade ping > **3 minutes** ago (only after opt-in) | Trade ping. Covers users who open the device briefly. |
 | G | Browser/extension suspend | Sends `extension_status = 0` (5.2). |
@@ -223,17 +223,31 @@ Sent after the extension has cancelled the Steam offer on the user's request (tr
 ```
 Mark the trade as cancelled by the seller.
 
-### 5.9 `POST /extension/listings` (proposed, cookie)
-Sent when the user clicks **List on Zipit** on a Steam inventory item and enters a price.
+### 5.9 `/extension/listings` (bearer token)
+Used by the **Sell on Zipit** button on the Steam inventory page. Implemented in `ExtensionListingController`.
+All prices are whole **EUR cents**.
+
+**`GET /extension/listings`** - active listings, for "On Zipit: €X". `shop_id` is null when the user's shop is off.
 ```json
-{ "steamid": "7656...", "asset_id": "123456", "context_id": 2, "price_cents": 1250, "currency": "USD" }
+{ "status": "success", "currency": "EUR", "fee_percent": 2, "shop_id": "abc",
+  "listings": [ { "listing_id": "<m_uid>", "asset_id": "123456", "price_cents": 1250, "type": "buy_now", "private": false } ] }
 ```
-Response (the extension requires `status: "success"`):
+**`GET /extension/listings/quote?asset_id=123456`** - what the popup shows first. `recommended_price_cents` is null without
+a market price; `listing` is set when the item is already listed.
 ```json
-{ "status": "success", "listing_id": "L1", "url": "https://zipit.gg/listing/L1" }
+{ "status": "success", "currency": "EUR", "fee_percent": 2, "recommended_price_cents": 1234, "listing": null }
 ```
-On failure return `{ "status": "error", "error": "message shown to the user" }`. Backend must check the asset is in the
-user's inventory snapshot (5.3), is tradable, and is not already listed. `context_id` 16 = trade-protected item.
+On `ITEM_NOT_FOUND` the extension pushes the inventory (5.3) once and asks again.
+
+**`POST /extension/listings`** - `type` is `buy_now` or `auction`; Auctions are always public and have an `auction_type`:
+`regular` with `duration_days` (1-8), or `lighting` (60 minutes, no `duration_days`).
+```json
+{ "steamid": "7656...", "asset_id": "123456", "type": "auction", "price_cents": 1250, "private": false,
+  "auction_type": "regular", "duration_days": 7 }
+```
+Returns `{ "status": "success", "listing": { ...as above } }`. Errors are non-2xx with
+`{ "status": "error", "code": "...", "error": "message shown to the user" }`. Codes: `UNAUTHORIZED`, `ACCOUNT_MISMATCH`,
+`BLOCKED`, `SETUP_REQUIRED`, `INVALID_*`, `ITEM_NOT_FOUND`, `ALREADY_LISTED`, `NOT_SELLABLE`.
 
 ### 5.10 `GET /extension/profiles/{steamid64}` (proposed, cookie)
 Reputation badge shown on a Steam profile page (`steamcommunity.com/id/...`). Called for **any** profile the logged-in

@@ -1,10 +1,11 @@
-// "Setup Steam Tracking on Zipit" banner component (like CSFloat's better_tracking.ts) on steamcommunity.com/*/tradeoffers
-// (same idea as the CSFloat extension's banner). Clicking Enable asks the background worker
-// to sync the Steam token to Zipit and remembers the opt-in in chrome.storage.local.
+// "Connect Steam to Zipit" banner on steamcommunity.com/*/tradeoffers
+// Clicking Connect asks for the browser permission, syncs the Steam
+// token to Zipit and remembers the opt-in (all in the background worker). The banner then goes away for good.
 
 export const BANNER_ID = "zipit-tracking-banner";
+const HIDE_AFTER_MS = 2500;
 
-export function createBanner(enabled: boolean): HTMLElement {
+export function createBanner(): HTMLElement {
   const root = document.createElement("div");
   root.id = BANNER_ID;
   root.style.cssText =
@@ -20,7 +21,7 @@ export function createBanner(enabled: boolean): HTMLElement {
 
   const btn = document.createElement("button");
   btn.style.cssText =
-    "flex:none;background:linear-gradient(#a4d007,#536904);color:#fff;border:0;border-radius:2px;padding:4px 14px;cursor:pointer;font-size:12px;";
+    "flex:none;background:linear-gradient(90deg,#7000ff,#ab2ffe);color:#fff;border:0;border-radius:2px;padding:4px 14px;cursor:pointer;font-size:12px;";
 
   // Spinner shown inside the button while the background worker syncs (the old text-only "Working..." looked frozen).
   if (!document.getElementById("zipit-spin-style")) {
@@ -37,12 +38,13 @@ export function createBanner(enabled: boolean): HTMLElement {
   };
 
   const render = (isEnabled: boolean, msg?: string) => {
-    title.textContent = isEnabled ? "Steam Tracking on Zipit is enabled" : "Setup Steam Tracking on Zipit";
+    title.textContent = isEnabled ? "Steam is connected to Zipit" : "Connect Steam to Zipit";
     sub.textContent =
-      msg ?? (isEnabled ? "Your trades and inventory are verified on Zipit." : "Verify trades and inventory contents while preserving your privacy.");
-    btn.textContent = isEnabled ? "Re-sync" : "Enable";
+      msg ?? (isEnabled ? "Zipit now confirms your trades automatically." : "Lets Zipit confirm your trades and keep your inventory up to date.");
+    btn.textContent = "Connect";
+    btn.style.display = isEnabled ? "none" : "";
   };
-  render(enabled);
+  render(false);
 
   btn.addEventListener("click", () => {
     btn.disabled = true;
@@ -58,6 +60,7 @@ export function createBanner(enabled: boolean): HTMLElement {
         return;
       }
       render(true);
+      setTimeout(() => root.remove(), HIDE_AFTER_MS);
     });
   });
 

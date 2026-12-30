@@ -1,38 +1,91 @@
-// Content script for the Steam inventory page: adds a "List on Zipit" button to the selected item's panel.
-import { GREEN_BUTTON, el } from "../components/common_dom";
+// Content script for the Steam inventory page: "Sell on Zipit" button (or "On Zipit: €X") in the item's panel.
+import { ZIPIT_BUTTON, el, sendMessage, zipitLogo } from "../components/common_dom";
 import { openListItemModal } from "../components/inventory/list_item_modal";
+import type { Listing, MyListings, Result, SelectedItem } from "../types/listing";
+import { buttonState, formatEur } from "../utils/listing_price";
 
-const BUTTON_CLASS = "zipit-list-btn";
-const APP_CS2 = "730";
+const ROW_CLASS = "zipit-listing";
+const RELOAD_AFTER_MS = 30_000;
 
-// Steam marks the selected item with class "activeInfo"; element ids look like "730_<context>_<assetid>".
-function selectedItem(): { assetId: string; contextId: number; name: string } | null {
-  const node = document.querySelector<HTMLElement>(".itemHolder .item.activeInfo");
-  const m = node?.id.match(/^(\d+)_(\d+)_(\d+)$/);
-  if (!m || m[1] !== APP_CS2) return null;
-  const panel = document.querySelector<HTMLElement>(".inventory_iteminfo:not([style*='display: none'])");
-  const name = panel?.querySelector(".hover_item_name")?.textContent?.trim() ?? "";
-  return { assetId: m[3], contextId: Number(m[2]), name };
+let item: SelectedItem | null = null;
+let mine: MyListings = { listings: [], shop_id: null };
+let siteUrl = "";
+let loadedAt = 0;
+let shownRow: HTMLElement | null = null;
+
+function injectPageScript() {
+  const s = document.createElement("script");
+  s.src = chrome.runtime.getURL("inventory-page.js");
+  s.onload = () => s.remove();
+  (document.head || document.documentElement).appendChild(s);
 }
 
-function ensureButton() {
-  const item = selectedItem();
-  const panel = document.querySelector<HTMLElement>(".inventory_iteminfo:not([style*='display: none'])");
-  if (!item || !panel) return;
-  const actions = panel.querySelector<HTMLElement>("[id$='_item_actions']") ?? panel;
-  const existing = actions.querySelector<HTMLButtonElement>(`.${BUTTON_CLASS}`);
-  if (existing) {
-    existing.dataset.assetId = item.assetId;
-    return;
+async function loadListings() {
+  if (Date.now() - loadedAt < RELOAD_AFTER_MS) return;
+  loadedAt = Date.now();
+  const res = await sendMessage<Result<MyListings>>({ type: "ZIPIT_GET_LISTINGS" });
+  if (!res?.ok) return; // not connected to Zipit yet: the popup explains it when the user clicks
+  mine = { listings: res.listings, shop_id: res.shop_id };
+  siteUrl = res.siteUrl;
+  render();
+}
+
+function onListed(listing: Listing, site: string) {
+  mine.listings = mine.listings.filter((l) => l.asset_id !== listing.asset_id).concat(listing);
+  siteUrl = site;
+  render();
+}
+
+function buildRow(key: string, state: "list" | Listing): HTMLElement {
+  const content =
+    state === "list"
+      ? el("button", { type: "button", style: ZIPIT_BUTTON }, zipitLogo(16), "Sell on Zipit")
+      : el(
+          "a",
+          { href: `${siteUrl}/market/${encodeURIComponent(state.listing_id)}`, target: "_blank", rel: "noopener", style: ZIPIT_BUTTON + "background:#231a3d;" },
+          zipitLogo(16),
+          el("span", {}, state.type === "auction" ? "Zipit auction: " : "On Zipit: ", el("b", {}, formatEur(state.price_cents)))
+        );
+  if (state === "list") {
+    content.onclick = () => item && openListItemModal(item, mine.shop_id, onListed);
   }
-  const btn = el("button", { className: BUTTON_CLASS, textContent: "List on Zipit", style: GREEN_BUTTON + "margin:6px 0;" });
-  btn.dataset.assetId = item.assetId;
-  btn.onclick = () => {
-    const current = selectedItem();
-    if (current) openListItemModal(current.assetId, current.contextId, current.name);
-  };
-  actions.appendChild(btn);
+  const row = el("div", { className: ROW_CLASS, style: "margin:10px 0;" }, content);
+  row.dataset.key = key;
+  return row;
 }
 
-new MutationObserver(ensureButton).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "style"] });
-ensureButton();
+function render() {
+  const state = buttonState(item, mine.listings);
+  const panel = item && document.getElementById(item.panelId);
+  document.querySelectorAll<HTMLElement>(`.${ROW_CLASS}`).forEach((row) => {
+    // A row we did not make is a dead copy: another extension rewrote the panel's HTML.
+    if (state === "hidden" || !panel?.contains(row) || row !== shownRow) row.remove();
+  });
+  if (state === "hidden" || !panel) return;
+
+  // Below the "Counter-Strike 2 / rarity" block when Steam has drawn it, else at the end of the panel.
+  const gameIcon = panel.querySelector('a[href^="https://store.steampowered.com/app/730"] > img');
+  const block = gameIcon?.parentElement?.parentElement;
+  const parent = block?.parentElement ?? panel;
+  const key = state === "list" ? "list" : `${siteUrl}|${state.listing_id}|${state.price_cents}|${state.type}`;
+  // Only the parent is compared: other extensions also insert right below the block.
+  if (shownRow?.dataset.key === key && shownRow.parentElement === parent) return;
+  shownRow?.remove();
+  const row = (shownRow = buildRow(key, state));
+  if (block) block.after(row);
+  else panel.append(row);
+}
+
+window.addEventListener("message", (e) => {
+  if (e.source !== window || e.data?.zipit !== "SELECTED_ITEM") return;
+  item = e.data.item;
+  render();
+  if (item?.isOwner && !loadedAt) loadListings();
+});
+// Back from Zipit: something may have been sold or removed there.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && item?.isOwner) loadListings();
+});
+// Steam draws the panel after the selection changed, and may redraw it.
+new MutationObserver(render).observe(document.body, { childList: true, subtree: true });
+injectPageScript();

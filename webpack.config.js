@@ -79,6 +79,7 @@ module.exports = (env, argv) => {
       "trade-offer": "./src/lib/page_scripts/trade_offer.ts",
       "trade-offer-page": "./src/lib/page_scripts/trade_offer_page.ts",
       inventory: "./src/lib/page_scripts/inventory.ts",
+      "inventory-page": "./src/lib/page_scripts/inventory_page.ts",
       profile: "./src/lib/page_scripts/profile.ts",
     },
     output: {
