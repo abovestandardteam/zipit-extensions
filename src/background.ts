@@ -13,6 +13,7 @@ import { isTrustedOrigin } from "./lib/utils/origin";
 import { StorageKey } from "./lib/storage/keys";
 import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
 import { registerInternalMessages } from "./lib/bridge/internal_messages";
+import { getStatus } from "./lib/bridge/handlers/get_status";
 import { cancelTradeOffer } from "./lib/bridge/handlers/cancel_trade_offer";
 import { ext } from "./lib/ext";
 
@@ -108,6 +109,18 @@ const handleSiteMessage: SiteMessageHandler = (message, sender, sendResponse) =>
         message.command === "enableTracking" ? enableTracking(message.steamID) : disableTracking().then(() => ({ ok: true }));
       run
         .then((r) => sendResponse({ success: r.ok, error: r.error, code: r.code, steamID: r.steamID }))
+        .catch((err) => sendResponse({ success: false, error: String(err?.message || err) }));
+      return true;
+    }
+
+    // Notices under the site's header.
+    if (message.command === "getStatus") {
+      if (!isTrustedOrigin(sender.origin)) {
+        sendResponse({ success: false, error: "Untrusted origin" });
+        return false;
+      }
+      getStatus(message.steamID)
+        .then(sendResponse)
         .catch((err) => sendResponse({ success: false, error: String(err?.message || err) }));
       return true;
     }
