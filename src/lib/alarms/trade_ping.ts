@@ -1,6 +1,6 @@
 import { getSteamAuth } from "../services/steam";
 import { getTradeHistory, getTradeOffers } from "../services/steam_trades";
-import { zipitFetch } from "../services/zipit_api";
+import { hasZipitToken, zipitFetch } from "../services/zipit_api";
 import { StorageKey } from "../storage/keys";
 import type { ZipitTrade } from "../types/zipit_trade";
 import { pingTradeHistory } from "./trade_history";
@@ -26,6 +26,7 @@ export async function pingTradeStatusIfStale() {
 }
 
 export async function pingTradeStatus(): Promise<{ ok: boolean; error?: string }> {
+  if (!(await hasZipitToken())) return { ok: false, error: "Logged out of Zipit" };
   let pending: ZipitTrade[] = [];
   try {
     await ext.storage.local.set({ [StorageKey.LAST_TRADE_PING]: Date.now() });

@@ -109,6 +109,7 @@ module.exports = (env, argv) => {
     },
     plugins: [
       new CleanWebpackPlugin(),
+      new webpack.DefinePlugin({ "process.env.ZIPIT_ENV": JSON.stringify(zipitEnv) }),
       new HtmlWebpackPlugin({
         template: "./public/popup.html",
         filename: "popup.html",
@@ -122,9 +123,20 @@ module.exports = (env, argv) => {
             from: manifestPath,
             to: "manifest.json",
             transform: (content) => {
-              if (zipitEnv !== "staging") return content;
               const m = JSON.parse(content.toString());
+              if (zipitEnv !== "staging") {
+                // Local development access is not for the stores: localhost, and Firefox's "http://*/*" that stands for it.
+                const forUsers = (list) => list.filter((pattern) => !/^http:\/\/(localhost|\*)[:/]/.test(pattern));
+                for (const key of ["permissions", "host_permissions"]) if (m[key]) m[key] = forUsers(m[key]);
+                if (m.externally_connectable) m.externally_connectable.matches = forUsers(m.externally_connectable.matches);
+                m.content_scripts = m.content_scripts
+                  .map((script) => ({ ...script, matches: forUsers(script.matches) }))
+                  .filter((script) => script.matches.length);
+                return JSON.stringify(m, null, 2);
+              }
               m.name = `${m.name} (Staging)`;
+              // Fixed ID (aallckdj...) that the staging site and localhost talk to. Public key, not a secret.
+              if (isChrome) m.key = "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0n2TlaFR983qIsKQYzjtfKawEM4420KIw6otAFa/46W3w+tM3PBlmIoISBQCzIq8mQOEOHJMvzHjwHokhdbaOVG2ecubdyeqMXNZJgdpQBj1vM7at3hWH7r2SNBdh+93s7981SeiGg/shANFDkgz8UgMdqNnTM5Xbt8dsKOTcL1VuIsRZ+t+ET6xm9HAsh9uAWfZHTF6AlYc4xp4flz6LZAosj4S0aER8nTseUtfrClH8bgeEClsdE7IQsuOCnOTNj3X8+gvqaqZNfhHVBzXms3rzD35S+8Oz/z8QOLSjy8mzFEancfxQESVhmFq0dqQP55992gX6fEK8lDsjCJ0awIDAQAB";
               return JSON.stringify(m, null, 2);
             },
           },

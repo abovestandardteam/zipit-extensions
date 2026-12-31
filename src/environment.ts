@@ -8,6 +8,9 @@ import { ext } from "./lib/ext";
 // keep using the same backend. Default is live.
 export type ZipitEnv = "live" | "staging";
 
+// Staging test builds (ZIPIT_ENV=staging) only ever use staging. Set at build time by webpack.
+export const isStagingBuild = () => process.env.ZIPIT_ENV === "staging";
+
 const ENVS: Record<ZipitEnv, { api: string; site: string; login: string }> = {
   live: { api: "https://cms.zipit.gg/api", site: "https://zipit.gg", login: "https://cms.zipit.gg/auth" },
   staging: { api: "https://staging.cms.zipit.gg/api", site: "https://staging.zipit.gg", login: "https://staging.cms.zipit.gg/auth" },
@@ -31,6 +34,7 @@ export function envFromOrigin(origin?: string): ZipitEnv | null {
 }
 
 export async function getActiveEnv(): Promise<ZipitEnv> {
+  if (isStagingBuild()) return "staging";
   const stored = await ext.storage.local.get(StorageKey.ZIPIT_ENV);
   return stored[StorageKey.ZIPIT_ENV] === "staging" ? "staging" : "live";
 }

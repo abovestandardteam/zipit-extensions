@@ -24,7 +24,14 @@ async function loadListings() {
   if (Date.now() - loadedAt < RELOAD_AFTER_MS) return;
   loadedAt = Date.now();
   const res = await sendMessage<Result<MyListings>>({ type: "ZIPIT_GET_LISTINGS" });
-  if (!res?.ok) return; // not connected to Zipit yet: the popup explains it when the user clicks
+  if (!res?.ok) {
+    // Not connected to Zipit (any more): the popup explains it when the user clicks.
+    if (res?.code === "NOT_CONNECTED" && mine.listings.length) {
+      mine = { listings: [], shop_id: null };
+      render();
+    }
+    return;
+  }
   mine = { listings: res.listings, shop_id: res.shop_id };
   siteUrl = res.siteUrl;
   render();
@@ -42,7 +49,7 @@ function buildRow(key: string, state: "list" | Listing): HTMLElement {
       ? el("button", { type: "button", style: ZIPIT_BUTTON }, zipitLogo(16), "Sell on Zipit")
       : el(
           "a",
-          { href: `${siteUrl}/market/${encodeURIComponent(state.listing_id)}`, target: "_blank", rel: "noopener", style: ZIPIT_BUTTON + "background:#231a3d;" },
+          { href: `${siteUrl}/market/${encodeURIComponent(state.listing_id)}`, target: "_blank", rel: "noopener", style: ZIPIT_BUTTON + "background:#1f7a3d;" },
           zipitLogo(16),
           el("span", {}, state.type === "auction" ? "Zipit auction: " : "On Zipit: ", el("b", {}, formatEur(state.price_cents)))
         );

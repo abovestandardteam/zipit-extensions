@@ -13,4 +13,6 @@ export enum StorageKey {
   TRADE_PING_DEBUG = "zipitTradePingDebug",
   TRACKING_ENABLED = "zipitTrackingEnabled", // user clicked Enable on the tradeoffers banner
   ZIPIT_AUTH_TOKEN = "zipitAuthToken", // bearer token for /extension/* calls, minted by the site on ping
+  LOGIN_SITE = "zipitLoginSite", // origin of the site that handed over the token, when its login cookie can be read
+  LOGGED_OUT = "zipitLoggedOut", // the user logged out on the site; cleared when the site hands over a new token
 }

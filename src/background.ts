@@ -1,4 +1,4 @@
-import { envFromOrigin, setActiveEnv, ZipitEnv } from "./environment";
+import { envFromOrigin, isStagingBuild, setActiveEnv, ZipitEnv } from "./environment";
 import { getSteamAuth, checkSteamSession, assertExpectedAccount, fetchAllSteamInventory, fetchSteamInventory } from "./lib/services/steam";
 import {
   STEAM_TOKEN_ALARM,
@@ -14,6 +14,7 @@ import { StorageKey } from "./lib/storage/keys";
 import { TRADE_PING_ALARM, pingTradeStatus, pingTradeStatusIfStale, registerTradeAlarmIfEnabled } from "./lib/alarms/trade_ping";
 import { registerInternalMessages } from "./lib/bridge/internal_messages";
 import { getStatus } from "./lib/bridge/handlers/get_status";
+import { isLoggedOut, logout, logoutIfLoginIsGone, onCookieChanged, rememberLoginSite } from "./lib/bridge/handlers/logout";
 import { cancelTradeOffer } from "./lib/bridge/handlers/cancel_trade_offer";
 import { ext } from "./lib/ext";
 
@@ -32,8 +33,10 @@ async function ensureTokenAlarm() {
 // alarm would be pushed back every minute and never fire.
 ensureTokenAlarm();
 
-// Run the function when the extension starts
-fetchSteamToken();
+// Run the function when the extension starts, unless the user is logged out of Zipit
+logoutIfLoginIsGone().then(isLoggedOut).then((loggedOut) => {
+  if (!loggedOut) fetchSteamToken();
+});
 
 // Trade tracking (only after the user clicked Enable on the tradeoffers banner).
 registerTradeAlarmIfEnabled();
@@ -74,7 +77,9 @@ function syncInventoryOnce(steamID?: string, env?: ZipitEnv, force?: boolean) {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === TRADE_PING_ALARM) pingTradeStatus();
   if (alarm.name === STEAM_TOKEN_ALARM) {
-    fetchSteamToken(undefined, { force: true }).then(async (r) => {
+    logoutIfLoginIsGone().then(isLoggedOut).then(async (loggedOut) => {
+      if (loggedOut) return;
+      const r = await fetchSteamToken(undefined, { force: true });
       if (!r.ok) return; // not logged in to Steam: nothing to refresh
       // Every 2h refresh the cached inventory from Steam (no opt-in needed - it stays on this device)...
       const stored = await ext.storage.local.get(StorageKey.TRACKING_ENABLED);
@@ -87,6 +92,9 @@ chrome.alarms.onAlarm.addListener((alarm) => {
   }
 });
 
+// The user logged out on the Zipit site, or the login there expired.
+chrome.cookies.onChanged.addListener((change) => void onCookieChanged(change));
+
 // Messages from our own content scripts and popup (banner, auto-fill, listing, profile badge).
 registerInternalMessages();
 
@@ -98,6 +106,12 @@ type SiteMessageHandler = (
 
 const handleSiteMessage: SiteMessageHandler = (message, sender, sendResponse) => {
     console.log("Received message:", message);
+
+    // A staging test build must not pick up the live site's login token.
+    if (isStagingBuild() && envFromOrigin(sender.origin) === "live") {
+      sendResponse({ success: false, error: "This is a staging test build" });
+      return false;
+    }
 
     // Lets our own site turn Steam Tracking on/off (same as the Steam banner / popup toggle).
     if (message.command === "enableTracking" || message.command === "disableTracking") {
@@ -119,7 +133,19 @@ const handleSiteMessage: SiteMessageHandler = (message, sender, sendResponse) =>
         sendResponse({ success: false, error: "Untrusted origin" });
         return false;
       }
-      getStatus(message.steamID)
+      getStatus(message.steamID, envFromOrigin(sender.origin))
+        .then(sendResponse)
+        .catch((err) => sendResponse({ success: false, error: String(err?.message || err) }));
+      return true;
+    }
+
+    // The user logged out on the site.
+    if (message.command === "logout") {
+      if (!isTrustedOrigin(sender.origin)) {
+        sendResponse({ success: false, error: "Untrusted origin" });
+        return false;
+      }
+      logout(envFromOrigin(sender.origin))
         .then(sendResponse)
         .catch((err) => sendResponse({ success: false, error: String(err?.message || err) }));
       return true;
@@ -173,7 +199,8 @@ const handleSiteMessage: SiteMessageHandler = (message, sender, sendResponse) =>
       // The site mints this via POST /extension/issue-token and hands it over here - it's
       // the bearer token every /extension/* call authenticates with (see zipit_api.ts).
       if (message.extensionToken) {
-        chrome.storage.local.set({ [StorageKey.ZIPIT_AUTH_TOKEN]: message.extensionToken });
+        chrome.storage.local.set({ [StorageKey.ZIPIT_AUTH_TOKEN]: message.extensionToken, [StorageKey.LOGGED_OUT]: false });
+        if (sender.origin) rememberLoginSite(sender.origin);
       }
       // Forced: the user just logged in (possibly as a different Steam account), so never skip the sync.
       // trackingEnabled lets the site (seller confirm) ask the user to enable Steam Tracking first.

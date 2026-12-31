@@ -3,11 +3,13 @@ import { getActiveEnv, siteUrl } from "../../../environment";
 import { pushInventory } from "../../services/inventory_push";
 import { getSteamAuth } from "../../services/steam";
 import { ZipitApiError, zipitFetch, zipitPost } from "../../services/zipit_api";
+import { logoutIfLoginIsGone } from "./logout";
 import type { ListItemRequest, Listing, MyListings, Quote, Result } from "../../types/listing";
 
 async function run<T extends object>(work: () => Promise<T>): Promise<Result<T>> {
   const site = siteUrl(await getActiveEnv());
   try {
+    await logoutIfLoginIsGone();
     return { ok: true, siteUrl: site, ...(await work()) };
   } catch (e) {
     const code = e instanceof ZipitApiError ? e.code : undefined;

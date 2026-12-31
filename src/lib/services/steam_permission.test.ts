@@ -1,10 +1,12 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const enabled = vi.fn();
+const push = vi.fn();
+let zipitToken: string | undefined;
 vi.mock("./steam", () => ({ checkSteamSession: async () => ({ ok: true, steamID: "S1" }) }));
 vi.mock("../alarms/steam_token", () => ({ fetchSteamToken: async () => ({ ok: true }) }));
 vi.mock("../alarms/trade_ping", () => ({ registerTradeAlarmIfEnabled: async () => {}, TRADE_PING_ALARM: "a" }));
-vi.mock("./inventory_push", () => ({ pushInventory: async () => ({ ok: true }) }));
+vi.mock("./inventory_push", () => ({ pushInventory: () => push() }));
 
 import { hasSteamPermission } from "./steam_permission";
 import { enableTrackingFromClick } from "./tracking";
@@ -14,10 +16,14 @@ const stub = (manifest: object) =>
   vi.stubGlobal("chrome", {
     runtime: { getManifest: () => manifest },
     permissions: { request, contains: async () => false },
-    storage: { local: { set: enabled } },
+    storage: { local: { set: enabled, get: async () => ({ zipitAuthToken: zipitToken }) } },
   });
 const CHROME = { optional_host_permissions: ["*://*.steampowered.com/*"] };
 
+beforeEach(() => {
+  zipitToken = "t";
+  push.mockResolvedValue({ ok: true });
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   request.mockReset();
@@ -45,4 +51,19 @@ it("does not ask in Firefox, where the hosts are granted at install", async () =
   expect(await hasSteamPermission()).toBe(true);
   expect(await enableTrackingFromClick()).toMatchObject({ ok: true });
   expect(request).not.toHaveBeenCalled();
+});
+
+it("is connected without waiting for the inventory", async () => {
+  stub(CHROME);
+  request.mockResolvedValue(true);
+  push.mockReturnValue(new Promise(() => {})); // never finishes
+  expect(await enableTrackingFromClick()).toMatchObject({ ok: true });
+});
+
+it("does not claim to be connected without a Zipit login", async () => {
+  stub(CHROME);
+  request.mockResolvedValue(true);
+  zipitToken = undefined;
+  expect(await enableTrackingFromClick()).toMatchObject({ ok: false, code: "NOT_CONNECTED" });
+  expect(enabled).not.toHaveBeenCalled();
 });

@@ -2,8 +2,11 @@
 // Clicking Connect asks for the browser permission, syncs the Steam
 // token to Zipit and remembers the opt-in (all in the background worker). The banner then goes away for good.
 
+import { askToConnect } from "./connect_dialog";
+
 export const BANNER_ID = "zipit-tracking-banner";
 const HIDE_AFTER_MS = 2500;
+const isFirefox = () => chrome.runtime.getURL("").indexOf("moz-extension:") === 0;
 
 export function createBanner(): HTMLElement {
   const root = document.createElement("div");
@@ -47,6 +50,11 @@ export function createBanner(): HTMLElement {
   render(false);
 
   btn.addEventListener("click", () => {
+    if (!isFirefox()) return connect(); // Chrome: its own popup opens, and must be asked for within this click
+    askToConnect().then((allowed) => (allowed ? connect() : render(false, "Click Connect again and choose Allow to finish.")));
+  });
+
+  function connect() {
     btn.disabled = true;
     btn.style.opacity = "0.7";
     btn.style.cursor = "default";
@@ -62,7 +70,7 @@ export function createBanner(): HTMLElement {
       render(true);
       setTimeout(() => root.remove(), HIDE_AFTER_MS);
     });
-  });
+  }
 
   root.append(text, btn);
   return root;

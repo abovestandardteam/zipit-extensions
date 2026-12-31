@@ -93,12 +93,12 @@ export function openListItemModal(item: SelectedItem, shopId: string | null, onL
   }
 
   function failureLink(res: { siteUrl: string; code?: string }): HTMLElement | undefined {
-    if (res.code === "NOT_CONNECTED") return link(res.siteUrl, "Open Zipit and log in");
+    if (res.code === "NOT_CONNECTED") return link(`${res.siteUrl}/inventory`, "Open Zipit inventory");
     if (res.code === "SETUP_REQUIRED") return link(`${res.siteUrl}/settings`, "Open Zipit settings");
     return undefined;
   }
   const failureText = (res: { error: string; code?: string }) =>
-    res.code === "NOT_CONNECTED" ? "Connect to Zipit first: open Zipit, log in, then come back and try again." : res.error;
+    res.code === "NOT_CONNECTED" ? "Connect to Zipit first: log in to Zipit, open your Zipit inventory page, then come back and try again." : res.error;
 
   function showForm(quote: Quote, site: string) {
     let type: ListingType = "buy_now";

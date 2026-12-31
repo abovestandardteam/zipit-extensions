@@ -1,4 +1,4 @@
-import { ZipitEnv, apiUrl, getActiveEnv } from "../../environment";
+import { ZipitEnv, apiUrl, getActiveEnv, isStagingBuild } from "../../environment";
 import { StorageKey } from "../storage/keys";
 import { ext } from "../ext";
 
@@ -10,6 +10,12 @@ export class ZipitApiError extends Error {
     Object.setPrototypeOf(this, ZipitApiError.prototype); // needed for instanceof with target es5
     this.code = code;
   }
+}
+
+/** False after a logout on the site, and until the site has handed over a token for the first time. */
+export async function hasZipitToken(): Promise<boolean> {
+  const s = await ext.storage.local.get(StorageKey.ZIPIT_AUTH_TOKEN);
+  return !!s[StorageKey.ZIPIT_AUTH_TOKEN];
 }
 
 // Calls the Zipit backend (live or staging, see environment.ts).
@@ -33,10 +39,15 @@ export async function zipitFetch<T = any>(path: string, init: RequestInit = {}, 
   });
   if (!resp.ok) {
     const body = await resp.json().catch(() => null);
-    throw new ZipitApiError(
-      body?.error || `Zipit API ${path} failed (HTTP ${resp.status})`,
-      resp.status === 401 ? "NOT_CONNECTED" : body?.code
-    );
+    if (!body?.error) {
+      // Not one of our own answers. The backend turns every crash into a 404 with the reason in `message`.
+      const details = `HTTP ${resp.status} from ${base}${path}: ${body?.message || "no message"}`;
+      console.error("Zipit API failed:", details);
+      if (resp.status !== 401) {
+        throw new ZipitApiError(`Something went wrong on Zipit. Please try again.${isStagingBuild() ? ` [${details}]` : ""}`);
+      }
+    }
+    throw new ZipitApiError(body?.error || "Not logged in to Zipit.", resp.status === 401 ? "NOT_CONNECTED" : body?.code);
   }
   return (await resp.json()) as T;
 }
