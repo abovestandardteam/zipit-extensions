@@ -75,7 +75,15 @@
   ],
   "browser_specific_settings": {
     "gecko": {
-      "id": "{3d869c11-c1b3-4294-94b7-28d074974048}"
+      "id": "{3d869c11-c1b3-4294-94b7-28d074974048}",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": [
+          "authenticationInfo",
+          "personallyIdentifyingInfo",
+          "websiteContent"
+        ]
+      }
     }
   },
   "web_accessible_resources": [
